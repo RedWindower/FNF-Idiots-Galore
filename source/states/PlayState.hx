@@ -89,6 +89,9 @@ class PlayState extends MusicBeatState
 
 	public static function getLaneSpacing(keyCount:Int):Float
 	{
+		if (keyCount <= 4 || FlxG.width <= 0)
+			return Note.swagWidth;
+
 		var spacing:Float = Math.min(Note.swagWidth, FlxG.width / (2 * keyCount));
 		if (ClientPrefs.data.middleScroll)
 			spacing = Math.min(spacing, FlxG.width / (4 * Math.ceil(keyCount / 2)));

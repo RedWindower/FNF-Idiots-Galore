@@ -44,12 +44,8 @@ class EditorPlayState extends MusicBeatSubstate
 	var lastRating:FlxSprite;
 	var lastCombo:FlxSprite;
 	var lastScore:Array<FlxSprite> = [];
-	var keysArray:Array<String> = [
-		'note_left',
-		'note_down',
-		'note_up',
-		'note_right'
-	];
+	var keysArray:Array<String>;
+	var lanesPerSide:Int;
 	
 	var songHits:Int = 0;
 	var songMisses:Int = 0;
@@ -80,6 +76,9 @@ class EditorPlayState extends MusicBeatSubstate
 		
 		/* setting up some important data */
 		this.playbackRate = playbackRate;
+		lanesPerSide = Song.getKeyCount(PlayState.SONG);
+		Note.laneScale = PlayState.getLaneScale(lanesPerSide);
+		keysArray = PlayState.getNoteKeyActions(lanesPerSide);
 		this.startPos = Conductor.songPosition;
 
 		Conductor.safeZoneOffset = (ClientPrefs.data.safeFrames / 60) * 1000 * playbackRate;
@@ -359,10 +358,10 @@ class EditorPlayState extends MusicBeatSubstate
 				var daStrumTime:Float = songNotes[0];
 				if(daStrumTime < startPos) continue;
 
-				var daNoteData:Int = Std.int(songNotes[1] % 4);
+				var daNoteData:Int = Std.int(songNotes[1] % lanesPerSide);
 				var gottaHitNote:Bool = section.mustHitSection;
 
-				if (songNotes[1] > 3)
+				if (songNotes[1] >= lanesPerSide)
 				{
 					gottaHitNote = !section.mustHitSection;
 				}
@@ -381,6 +380,8 @@ class EditorPlayState extends MusicBeatSubstate
 				if(!Std.isOfType(songNotes[3], String)) swagNote.noteType = ChartingState.noteTypeList[songNotes[3]]; //Backward compatibility + compatibility with Week 7 charts
 
 				swagNote.scrollFactor.set();
+				if (lanesPerSide > 4)
+					swagNote.x = PlayState.getLaneStrumX(gottaHitNote ? 1 : 0, daNoteData, lanesPerSide);
 
 				unspawnNotes.push(swagNote);
 
@@ -398,6 +399,8 @@ class EditorPlayState extends MusicBeatSubstate
 						sustainNote.noteType = swagNote.noteType;
 						sustainNote.scrollFactor.set();
 						sustainNote.parent = swagNote;
+						if (lanesPerSide > 4)
+							sustainNote.x = PlayState.getLaneStrumX(gottaHitNote ? 1 : 0, daNoteData, lanesPerSide);
 						unspawnNotes.push(sustainNote);
 						swagNote.tail.push(sustainNote);
 
@@ -420,8 +423,8 @@ class EditorPlayState extends MusicBeatSubstate
 							oldNote.updateHitbox();
 						}
 
-						if (sustainNote.mustPress) sustainNote.x += FlxG.width / 2; // general offset
-						else if(ClientPrefs.data.middleScroll)
+						if (lanesPerSide <= 4 && sustainNote.mustPress) sustainNote.x += FlxG.width / 2; // general offset
+						else if(lanesPerSide <= 4 && ClientPrefs.data.middleScroll)
 						{
 							sustainNote.x += 310;
 							if(daNoteData > 1) //Up and Right
@@ -430,11 +433,11 @@ class EditorPlayState extends MusicBeatSubstate
 					}
 				}
 
-				if (swagNote.mustPress)
+				if (lanesPerSide <= 4 && swagNote.mustPress)
 				{
 					swagNote.x += FlxG.width / 2; // general offset
 				}
-				else if(ClientPrefs.data.middleScroll)
+				else if(lanesPerSide <= 4 && ClientPrefs.data.middleScroll)
 				{
 					swagNote.x += 310;
 					if(daNoteData > 1) //Up and Right
@@ -452,7 +455,7 @@ class EditorPlayState extends MusicBeatSubstate
 	{
 		var strumLineX:Float = ClientPrefs.data.middleScroll ? PlayState.STRUM_X_MIDDLESCROLL : PlayState.STRUM_X;
 		var strumLineY:Float = ClientPrefs.data.downScroll ? (FlxG.height - 150) : 50;
-		for (i in 0...4)
+		for (i in 0...lanesPerSide)
 		{
 			// FlxG.log.add(i);
 			var targetAlpha:Float = 1;
@@ -470,7 +473,7 @@ class EditorPlayState extends MusicBeatSubstate
 				playerStrums.add(babyArrow);
 			else
 			{
-				if(ClientPrefs.data.middleScroll)
+				if(ClientPrefs.data.middleScroll && lanesPerSide <= 4)
 				{
 					babyArrow.x += 310;
 					if(i > 1) { //Up and Right
@@ -482,6 +485,10 @@ class EditorPlayState extends MusicBeatSubstate
 
 			strumLineNotes.add(babyArrow);
 			babyArrow.postAddedToGroup();
+			if (lanesPerSide > 4)
+			{
+				babyArrow.x = PlayState.getLaneStrumX(player, i, lanesPerSide);
+			}
 		}
 	}
 
@@ -679,7 +686,7 @@ class EditorPlayState extends MusicBeatSubstate
 
 	private function onKeyPress(event:KeyboardEvent):Void
 	{
-		var eventKey:FlxKey = event.keyCode;
+		var eventKey:FlxKey = backend.InputFormatter.keyFromEvent(event);
 		var key:Int = PlayState.getKeyFromEvent(keysArray, eventKey);
 		//trace('Pressed: ' + eventKey);
 
@@ -746,7 +753,7 @@ class EditorPlayState extends MusicBeatSubstate
 
 	private function onKeyRelease(event:KeyboardEvent):Void
 	{
-		var eventKey:FlxKey = event.keyCode;
+		var eventKey:FlxKey = backend.InputFormatter.keyFromEvent(event);
 		var key:Int = PlayState.getKeyFromEvent(keysArray, eventKey);
 		//trace('Pressed: ' + eventKey);
 

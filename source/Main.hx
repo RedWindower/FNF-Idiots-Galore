@@ -14,11 +14,14 @@ import openfl.Assets;
 import openfl.Lib;
 import openfl.display.Sprite;
 import openfl.events.Event;
+import openfl.events.KeyboardEvent;
 import openfl.display.StageScaleMode;
+import openfl.ui.KeyLocation;
 import lime.app.Application;
 import states.TitleState;
 import states.CachingState;
 import Intro;
+import flixel.input.keyboard.FlxKey;
 
 #if linux
 import lime.graphics.Image;
@@ -108,6 +111,8 @@ class Main extends Sprite
 		Controls.instance = new Controls();
 		ClientPrefs.loadDefaultKeys();
 		#if ACHIEVEMENTS_ALLOWED Achievements.load(); #end
+		Lib.current.stage.addEventListener(KeyboardEvent.KEY_DOWN, normalizeNumpadArrows, true, 1000);
+		Lib.current.stage.addEventListener(KeyboardEvent.KEY_UP, normalizeNumpadArrows, true, 1000);
 		addChild(new FlxGame(game.width, game.height, game.initialState, #if (flixel < "5.0.0") game.zoom, #end game.framerate, game.framerate, game.skipSplash, game.startFullscreen));
 
 		#if !mobile
@@ -150,6 +155,20 @@ class Main extends Sprite
 			if (FlxG.game != null)
 			resetSpriteCache(FlxG.game);
 		});
+	}
+
+	function normalizeNumpadArrows(event:KeyboardEvent):Void
+	{
+		if (event.keyLocation != KeyLocation.NUM_PAD)
+			return;
+
+		switch (event.keyCode)
+		{
+			case FlxKey.UP: event.keyCode = FlxKey.NUMPADEIGHT;
+			case FlxKey.DOWN: event.keyCode = FlxKey.NUMPADTWO;
+			case FlxKey.LEFT: event.keyCode = FlxKey.NUMPADFOUR;
+			case FlxKey.RIGHT: event.keyCode = FlxKey.NUMPADSIX;
+		}
 	}
 
 	static function resetSpriteCache(sprite:Sprite):Void {

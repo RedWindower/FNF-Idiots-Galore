@@ -5,7 +5,7 @@ import backend.StageData;
 
 class OptionsState extends MusicBeatState
 {
-	var options:Array<String> = ['Note Colors', 'Controls', 'Adjust Delay and Combo', 'Graphics', 'Visuals and UI', 'Gameplay'];
+	var options:Array<String> = ['Note Colors', 'Controls', 'Adjust Delay and Combo', 'Graphics', 'Visuals and UI', 'Gameplay', 'Replays', 'Reset Data'];
 	private var grpOptions:FlxTypedGroup<Alphabet>;
 	private static var curSelected:Int = 0;
 	public static var menuBG:FlxSprite;
@@ -25,6 +25,25 @@ class OptionsState extends MusicBeatState
 				openSubState(new options.GameplaySettingsSubState());
 			case 'Adjust Delay and Combo':
 				MusicBeatState.switchState(new options.NoteOffsetState());
+			case 'Replays':
+				MusicBeatState.switchState(new states.ReplaysState());
+			case 'Reset Data':
+				persistentUpdate = false;
+				openSubState(new substates.ResetDataSubState(function()
+				{
+					persistentUpdate = true;
+				}));
+			#if desktop
+			case 'Quit Game':
+				FlxTween.tween(FlxG.camera, {zoom: 0.05}, 0.8, {
+					ease: FlxEase.quadIn,
+					onComplete: function(tween:FlxTween)
+					{
+						if (lime.app.Application.current != null && lime.app.Application.current.window != null)
+							lime.app.Application.current.window.close();
+					}
+				});
+			#end
 		}
 	}
 
@@ -47,11 +66,17 @@ class OptionsState extends MusicBeatState
 		grpOptions = new FlxTypedGroup<Alphabet>();
 		add(grpOptions);
 
+		#if desktop
+		options.push('Quit Game');
+		#end
+
+		var spacing:Float = Math.min(100, (FlxG.height - 80) / options.length);
 		for (i in 0...options.length)
 		{
 			var optionText:Alphabet = new Alphabet(0, 0, options[i], true);
+			optionText.scaleX = optionText.scaleY = spacing / 100;
 			optionText.screenCenter();
-			optionText.y += (100 * (i - (options.length / 2))) + 50;
+			optionText.y += (spacing * (i - (options.length / 2))) + spacing / 2;
 			grpOptions.add(optionText);
 		}
 

@@ -2,10 +2,10 @@ package states;
 import flixel.FlxObject;
 import flixel.addons.transition.FlxTransitionableState;
 import flixel.effects.FlxFlicker;
-import lime.app.Application;
+import backend.Highscore;
+import backend.WeekData;
 import states.editors.MasterEditorMenu;
 import options.OptionsState;
-import backend.Song;
 class MainMenuState extends MusicBeatState
 {
     public static var psychEngineVersion:String = '0.7.3'; // This is also used for Discord RPC
@@ -20,7 +20,7 @@ class MainMenuState extends MusicBeatState
     ];
     var itemAssets:Array<String> = ['play', 'freeplay', 'credits'];
     var itemBaseX:Array<Float> = [];
-    // Bottom dropdown for extras
+    // Bottom dropdown menu
     var dropGroup:FlxSpriteGroup;
     var dropBar:FlxSprite;
     var dropItems:Array<FlxSprite> = [];
@@ -30,10 +30,12 @@ class MainMenuState extends MusicBeatState
     var dropClosedY:Float = 0;
     var dropOpenY:Float = 0;
     var dropTween:FlxTween;
+    var dropHint:FlxText;
+    var detailTitle:FlxText;
+    var detailText:FlxText;
+    var detailControls:FlxText;
     var magenta:FlxSprite;
     var camFollow:FlxObject;
-    // Secret main-menu code
-    var thanosCode:String = '';
     override function create()
     {
         #if MODS_ALLOWED
@@ -74,6 +76,16 @@ class MainMenuState extends MusicBeatState
         sideBar.setPosition(0, -5);
         sideBar.scrollFactor.set();
         add(sideBar);
+
+        var heading:FlxText = new FlxText(48, 34, 400, 'IDIOTS GALORE', 28);
+        heading.setFormat(Paths.font('vcr.ttf'), 28, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+        heading.scrollFactor.set();
+        add(heading);
+        var subheading:FlxText = new FlxText(50, 72, 400, 'MAIN MENU  /  ' + idiotsVersion, 15);
+        subheading.setFormat(Paths.font('vcr.ttf'), 15, 0xFFFFE97F, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+        subheading.scrollFactor.set();
+        add(subheading);
+
         menuItems = new FlxTypedGroup<FlxSprite>();
         add(menuItems);
         for (i in 0...optionShit.length)
@@ -84,13 +96,37 @@ class MainMenuState extends MusicBeatState
             menuItem.animation.addByPrefix('idle', itemAssets[i] + 'anim', 24, false);
             menuItem.animation.addByPrefix('selected', itemAssets[i] + 'select', 24, false);
             menuItem.animation.play('idle');
-            menuItem.scale.set(0.6, 0.6);
+            menuItem.scale.set(0.56, 0.56);
             menuItem.updateHitbox();
-            menuItem.setPosition(55, 100 + i * 185);
+            menuItem.setPosition(45, 145 + i * 135);
             menuItem.scrollFactor.set();
             itemBaseX.push(menuItem.x);
             menuItems.add(menuItem);
         }
+
+        var panelX:Float = FlxG.width * 0.56;
+        var panelY:Float = FlxG.height * 0.53;
+        var panelWidth:Int = Std.int(FlxG.width * 0.39);
+        var detailPanel:FlxSprite = new FlxSprite(panelX, panelY).makeGraphic(panelWidth, 142, FlxColor.BLACK);
+        detailPanel.alpha = 0.78;
+        detailPanel.scrollFactor.set();
+        add(detailPanel);
+        var panelAccent:FlxSprite = new FlxSprite(panelX, panelY).makeGraphic(6, 142, 0xFFFFD35C);
+        panelAccent.scrollFactor.set();
+        add(panelAccent);
+        detailTitle = new FlxText(panelX + 22, panelY + 12, panelWidth - 44, '', 25);
+        detailTitle.setFormat(Paths.font('vcr.ttf'), 25, 0xFFFFE97F, LEFT);
+        detailTitle.scrollFactor.set();
+        add(detailTitle);
+        detailText = new FlxText(panelX + 22, panelY + 50, panelWidth - 44, '', 16);
+        detailText.setFormat(Paths.font('vcr.ttf'), 16, FlxColor.WHITE, LEFT);
+        detailText.scrollFactor.set();
+        add(detailText);
+        detailControls = new FlxText(panelX + 22, panelY + 110, panelWidth - 44, '', 12);
+        detailControls.setFormat(Paths.font('vcr.ttf'), 12, 0xFFBBBBBB, LEFT);
+        detailControls.scrollFactor.set();
+        add(detailControls);
+
         // BOTTOM DROPDOWN
         dropGroup = new FlxSpriteGroup();
         dropGroup.scrollFactor.set();
@@ -101,7 +137,10 @@ class MainMenuState extends MusicBeatState
         dropBar.updateHitbox();
         dropGroup.add(dropBar);
         var tabH:Float = 38;
-        var slotX:Array<Float> = [dropBar.width * 1 / 6, dropBar.width * 3 / 6, dropBar.width * 5 / 6];
+        #if MODS_ALLOWED
+        if (hasCompletedWeekSam())
+            dropOptions.push('terminal');
+        #end
         for (i in 0...dropOptions.length)
         {
             var entry:FlxSprite;
@@ -109,16 +148,30 @@ class MainMenuState extends MusicBeatState
             {
                 entry = new FlxSprite().loadGraphic(Paths.image('idiotsmenu/settings'));
                 entry.antialiasing = ClientPrefs.data.antialiasing;
-                entry.setGraphicSize(0, 80);
+                entry.setGraphicSize(0, 55);
+                entry.updateHitbox();
+            }
+            else if (dropOptions[i] == 'terminal')
+            {
+                entry = new FlxSprite().loadGraphic(Paths.image('idiotsmenu/terminal'));
+                entry.antialiasing = ClientPrefs.data.antialiasing;
+                entry.setGraphicSize(0, 42);
                 entry.updateHitbox();
             }
             else
             {
-                var txt:FlxText = new FlxText(0, 0, 0, dropOptions[i] == 'awards' ? 'AWARDS' : 'GAMEJOLT', 24);
-                txt.setFormat(Paths.font("vcr.ttf"), 24, FlxColor.WHITE, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+                var label:String = switch (dropOptions[i])
+                {
+                    case 'awards': 'AWARDS';
+                    case 'gamejolt': 'GAMEJOLT';
+                    default: '';
+                };
+                var fontSize:Int = 20;
+                var txt:FlxText = new FlxText(0, 0, 0, label, fontSize);
+                txt.setFormat(Paths.font("vcr.ttf"), fontSize, FlxColor.WHITE, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
                 entry = txt;
             }
-            entry.x = slotX[i] - entry.width / 2;
+            entry.x = dropBar.width * (i * 2 + 1) / (dropOptions.length * 2) - entry.width / 2;
             entry.y = tabH + ((dropBar.height - tabH) - entry.height) / 2;
             dropItems.push(entry);
             dropGroup.add(entry);
@@ -126,14 +179,20 @@ class MainMenuState extends MusicBeatState
         dropClosedY = FlxG.height - tabH;
         dropOpenY = FlxG.height - dropBar.height;
         dropGroup.setPosition(FlxG.width - dropBar.width - 25, dropClosedY);
-        var idiotsVer:FlxText = new FlxText(12, FlxG.height - 44, 0, "FNF Idiots Galore " + idiotsVersion, 12);
-        idiotsVer.scrollFactor.set();
-        idiotsVer.setFormat(Paths.font("vcr.ttf"), 16, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
-        add(idiotsVer);
-        var psychVer:FlxText = new FlxText(12, FlxG.height - 24, 0, "Psych Engine v" + psychEngineVersion, 12);
+        dropHint = new FlxText(FlxG.width - 190, FlxG.height - 29, 160, 'TAB / MORE', 14);
+        dropHint.setFormat(Paths.font('vcr.ttf'), 14, FlxColor.WHITE, RIGHT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+        dropHint.scrollFactor.set();
+        add(dropHint);
+        var psychVer:FlxText = new FlxText(24, FlxG.height - 34, 0, "Psych Engine v" + psychEngineVersion, 12);
         psychVer.scrollFactor.set();
-        psychVer.setFormat(Paths.font("vcr.ttf"), 16, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+        psychVer.setFormat(Paths.font("vcr.ttf"), 12, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
         add(psychVer);
+        #if desktop
+        var shortcuts:FlxText = new FlxText(24, FlxG.height - 59, 0, 'O / OST    G / GALLERY', 13);
+        shortcuts.scrollFactor.set();
+        shortcuts.setFormat(Paths.font('vcr.ttf'), 13, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+        add(shortcuts);
+        #end
         changeItem();
         FlxG.mouse.visible = true;
         #if ACHIEVEMENTS_ALLOWED
@@ -163,9 +222,6 @@ class MainMenuState extends MusicBeatState
             FlxG.height / 2 + (FlxG.mouse.screenY - FlxG.height / 2) * 0.04);
         if (!selectedSomethin)
         {
-            // Secret code can be entered while the main menu is active.
-            if (!dropOpen)
-                checkThanosCode();
             // Hover to select
             if (FlxG.mouse.justMoved)
             {
@@ -260,35 +316,19 @@ class MainMenuState extends MusicBeatState
                 selectedSomethin = true;
                 MusicBeatState.switchState(new MasterEditorMenu());
             }
+            if (FlxG.keys.justPressed.G)
+            {
+                selectedSomethin = true;
+                MusicBeatState.switchState(new GalleryState());
+            }
+            if (FlxG.keys.justPressed.O)
+            {
+                selectedSomethin = true;
+                MusicBeatState.switchState(new OstState());
+            }
             #end
         }
         super.update(elapsed);
-    }
-    // Typing THANOS launches scratch-it on Normal difficulty.
-    function checkThanosCode()
-    {
-        if (FlxG.keys.justPressed.T)
-            thanosCode = 'T';
-        else if (FlxG.keys.justPressed.H)
-            thanosCode = thanosCode == 'T' ? 'TH' : '';
-        else if (FlxG.keys.justPressed.A)
-            thanosCode = thanosCode == 'TH' ? 'THA' : '';
-        else if (FlxG.keys.justPressed.N)
-            thanosCode = thanosCode == 'THA' ? 'THAN' : '';
-        else if (FlxG.keys.justPressed.O)
-            thanosCode = thanosCode == 'THAN' ? 'THANO' : '';
-        else if (FlxG.keys.justPressed.S)
-            thanosCode = thanosCode == 'THANO' ? 'THANOS' : '';
-        if (thanosCode == 'THANOS')
-        {
-            thanosCode = '';
-            selectedSomethin = true;
-            FlxG.sound.play(Paths.sound('confirmMenu'));
-            PlayState.SONG = Song.loadFromJson('scratch-it', 'scratch-it');
-            PlayState.isStoryMode = false;
-            PlayState.storyDifficulty = 1; // Normal
-            LoadingState.loadAndSwitchState(new PlayState());
-        }
     }
     function confirmSidebar()
     {
@@ -329,7 +369,9 @@ class MainMenuState extends MusicBeatState
         dropBar.updateHitbox();
         if (dropTween != null) dropTween.cancel();
         dropTween = FlxTween.tween(dropGroup, {y: dropOpen ? dropOpenY : dropClosedY}, 0.35, {ease: FlxEase.quartOut});
+        dropHint.text = dropOpen ? 'TAB / CLOSE' : 'TAB / MORE';
         if (dropOpen) changeDropItem(0);
+        else updateDetails();
     }
     function changeDropItem(huh:Int)
     {
@@ -341,6 +383,7 @@ class MainMenuState extends MusicBeatState
         dropSelected = index;
         for (i in 0...dropItems.length)
             dropItems[i].color = (i == dropSelected) ? 0xFFFFE97F : FlxColor.WHITE;
+        updateDetails();
     }
     function confirmDrop()
     {
@@ -365,8 +408,82 @@ class MainMenuState extends MusicBeatState
                 }
             case 'gamejolt':
                 MusicBeatState.switchState(new GameJoltState());
+            #if MODS_ALLOWED
+            case 'terminal':
+                openTerminal();
+            #end
         }
     }
+    #if MODS_ALLOWED
+    function hasCompletedWeekSam():Bool
+    {
+        WeekData.reloadWeekFiles(false);
+        var week:WeekData = WeekData.weeksLoaded.get('weekSam');
+        if (week == null || week.songs == null || week.songs.length == 0)
+            return false;
+
+        var songsSeen:Map<String, Bool> = new Map<String, Bool>();
+        for (song in week.songs)
+        {
+            if (song == null || song.length < 1)
+                return false;
+
+            var songName:String = Paths.formatToSongPath(song[0]);
+            if (songName.length == 0)
+                return false;
+
+            if (!songsSeen.exists(songName))
+            {
+                songsSeen.set(songName, true);
+                var completed:Bool = Highscore.completedSongs.exists(songName);
+                if (!completed)
+                {
+                    for (scoreKey in Highscore.songScores.keys())
+                    {
+                        if (Highscore.songScores.get(scoreKey) > 0
+                            && (scoreKey == songName || StringTools.startsWith(scoreKey, songName + '-')))
+                        {
+                            completed = true;
+                            break;
+                        }
+                    }
+                }
+                if (!completed)
+                    return false;
+            }
+        }
+        return songsSeen.keys().hasNext();
+    }
+
+    function openTerminal()
+    {
+        var transition:FlxSprite = new FlxSprite().makeGraphic(FlxG.width, FlxG.height, FlxColor.BLACK);
+        transition.scrollFactor.set();
+        transition.alpha = 0;
+        add(transition);
+        FlxTween.tween(transition, {alpha: 1}, 0.35, {onComplete: function(tween:FlxTween)
+        {
+            persistentUpdate = false;
+            if (FlxG.sound.music != null)
+                FlxG.sound.music.stop();
+            openSubState(new TerminalSubState(function(launchedSong:Bool)
+            {
+                persistentUpdate = true;
+                if (!launchedSong)
+                {
+                    FlxG.mouse.visible = true;
+                    FlxG.sound.playMusic(Paths.music('freakyMenu'));
+                    FlxTween.tween(transition, {alpha: 0}, 0.35, {onComplete: function(tween:FlxTween)
+                    {
+                        remove(transition, true);
+                        transition.destroy();
+                        selectedSomethin = false;
+                    }});
+                }
+            }));
+        }});
+    }
+    #end
     function changeItem(huh:Int = 0)
     {
         if (curSelected >= menuItems.length) curSelected = 0;
@@ -378,19 +495,52 @@ class MainMenuState extends MusicBeatState
         for (i in 0...menuItems.length)
         {
             var item:FlxSprite = menuItems.members[i];
+            FlxTween.cancelTweensOf(item, ['x']);
             if (i == index)
             {
                 item.animation.play('selected');
                 item.centerOffsets();
-                item.x = itemBaseX[i] + 25;
+                item.alpha = 1;
             }
             else
             {
                 item.animation.play('idle');
                 item.centerOffsets();
-                item.x = itemBaseX[i];
+                item.alpha = 0.72;
             }
+            FlxTween.tween(item, {x: itemBaseX[i] + (i == index ? 25 : 0)}, 0.18, {ease: FlxEase.quadOut});
         }
         curSelected = index;
+        updateDetails();
+    }
+
+    function updateDetails()
+    {
+        var choice:String = dropOpen ? dropOptions[dropSelected] : optionShit[curSelected];
+        switch (choice)
+        {
+            case 'story_mode':
+                detailTitle.text = 'STORY MODE';
+                detailText.text = 'Pick a section and play through its weeks.';
+            case 'freeplay':
+                detailTitle.text = 'FREEPLAY';
+                detailText.text = 'Choose a section and play songs your way.';
+            case 'credits':
+                detailTitle.text = 'CREDITS';
+                detailText.text = 'Meet the people behind the mod.';
+            case 'awards':
+                detailTitle.text = 'AWARDS';
+                detailText.text = 'Check out your achievements.';
+            case 'options':
+                detailTitle.text = 'OPTIONS';
+                detailText.text = 'Adjust settings, manage data, and view replays.';
+            case 'gamejolt':
+                detailTitle.text = 'GAMEJOLT';
+                detailText.text = 'Open the Game Jolt menu.';
+            case 'terminal':
+                detailTitle.text = 'TERMINAL';
+                detailText.text = 'Open the command prompt.';
+        }
+        detailControls.text = dropOpen ? 'LEFT / RIGHT: SELECT    ACCEPT: OPEN    BACK: CLOSE' : 'UP / DOWN: SELECT    ACCEPT: OPEN    TAB: MORE';
     }
 }

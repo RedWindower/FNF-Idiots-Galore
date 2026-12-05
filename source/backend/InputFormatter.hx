@@ -4,8 +4,13 @@ import flixel.input.keyboard.FlxKey;
 import flixel.input.gamepad.FlxGamepad;
 import flixel.input.gamepad.FlxGamepadInputID;
 import flixel.input.gamepad.FlxGamepadManager;
+import openfl.events.KeyboardEvent;
 
 class InputFormatter {
+	public static function keyFromEvent(event:KeyboardEvent):FlxKey {
+		@:privateAccess return FlxG.keys.resolveKeyCode(event);
+	}
+
 	public static function getKeyName(key:FlxKey):String {
 		switch (key) {
 			case BACKSPACE:

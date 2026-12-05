@@ -15,6 +15,7 @@ class MP4Handler
 	public static var netStream:NetStream;
 	public static var finishCallback:FlxState;
 	static var hasFinished:Bool = false;
+	public var ready(default, null):Bool = false;
 
 	#if desktop
 	public static var vlcBitmap:VlcBitmap;
@@ -55,7 +56,7 @@ class MP4Handler
 		netStream = new NetStream(nc);
 		netStream.client = {onMetaData: client_onMetaData};
 
-		nc.addEventListener("netStatus", netConnection_onNetStatus);
+		netStream.addEventListener("netStatus", netConnection_onNetStatus);
 
 		netStream.play(path);
 
@@ -71,6 +72,15 @@ class MP4Handler
 		// =========================
 
 		finishCallback = callback;
+
+		#if sys
+		if (!StringTools.startsWith(path, "http") && !StringTools.startsWith(path, "file:") && !FileSystem.exists(path))
+		{
+			trace("Video not found: " + path);
+			finishVideo();
+			return;
+		}
+		#end
 
 		vlcBitmap = new VlcBitmap();
 
@@ -98,7 +108,7 @@ class MP4Handler
 		vlcBitmap.onVideoReady = function()
 		{
 			trace("VLC video ready");
-
+			ready = true;
 			vlcBitmap.visible = true;
 			vlcBitmap.alpha = 1;
 		};
@@ -128,12 +138,17 @@ class MP4Handler
 	// =========================
 	function checkFile(fileName:String):String
 	{
-		if (StringTools.startsWith(fileName, "http") || StringTools.startsWith(fileName, "file:///"))
+		if (StringTools.startsWith(fileName, "http") || StringTools.startsWith(fileName, "file:"))
 			return fileName;
 
-		var path = Sys.getCwd().split("\\").join("/");
-
-		return "file:///" + path + fileName;
+		var path = haxe.io.Path.join([Sys.getCwd(), fileName]).split("\\").join("/");
+		var parts = path.split("/");
+		for (i in 0...parts.length)
+		{
+			if (i == 0 && parts[i].endsWith(":")) continue;
+			parts[i] = StringTools.urlEncode(parts[i]).split("+").join("%20");
+		}
+		return "file://" + (path.startsWith("/") ? "" : "/") + parts.join("/");
 	}
 
 	// =========================
@@ -172,6 +187,7 @@ class MP4Handler
 
 	function client_onMetaData(data)
 	{
+		ready = true;
 		video.width = FlxG.stage.stageWidth;
 		video.height = FlxG.stage.stageHeight;
 	}
@@ -198,7 +214,7 @@ class MP4Handler
 			vlcBitmap.onComplete = null;
 			vlcBitmap.onError = null;
 			vlcBitmap.onVideoReady = null;
-			vlcBitmap.stop();
+			vlcBitmap.dispose();
 
 			if (FlxG.stage != null && FlxG.stage.contains(vlcBitmap))
 				FlxG.stage.removeChild(vlcBitmap);
@@ -209,6 +225,7 @@ class MP4Handler
 
 		if (netStream != null)
 		{
+			netStream.removeEventListener("netStatus", netConnection_onNetStatus);
 			netStream.close();
 			netStream.dispose();
 			netStream = null;

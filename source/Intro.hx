@@ -9,6 +9,7 @@ class Intro extends MusicBeatState
 {
 	var video:MP4Handler;
 	var skippingVideo:Bool = false;
+	var loadingTime:Float = 0;
 
 	override function create()
 	{
@@ -16,7 +17,7 @@ class Intro extends MusicBeatState
 		super.create();
 
 		video = new MP4Handler();
-		video.playMP4(Paths.video("wtf"), new TitleState());
+		video.playMP4(Paths.video("homer"), new TitleState());
 	}
 
 	override function update(elapsed:Float)
@@ -27,6 +28,16 @@ class Intro extends MusicBeatState
 		{
 			skippingVideo = true;
 			if (video != null) video.skipVideo();
+		}
+		else if (!skippingVideo && video != null && !video.ready)
+		{
+			loadingTime += elapsed;
+			if (loadingTime >= 15)
+			{
+				trace('Intro video did not start; continuing to the title screen.');
+				skippingVideo = true;
+				video.skipVideo();
+			}
 		}
 	}
 }

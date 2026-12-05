@@ -5,6 +5,7 @@ class Highscore
 	public static var weekScores:Map<String, Int> = new Map();
 	public static var songScores:Map<String, Int> = new Map<String, Int>();
 	public static var songRating:Map<String, Float> = new Map<String, Float>();
+	public static var completedSongs:Map<String, Bool> = new Map<String, Bool>();
 
 	public static function resetSong(song:String, diff:Int = 0):Void
 	{
@@ -22,6 +23,9 @@ class Highscore
 	public static function saveScore(song:String, score:Int = 0, ?diff:Int = 0, ?rating:Float = -1):Void
 	{
 		var daSong:String = formatSong(song, diff);
+		var songName:String = Paths.formatToSongPath(song);
+		completedSongs.set(songName, true);
+		FlxG.save.data.completedSongs = completedSongs;
 
 		if (songScores.exists(daSong)) {
 			if (songScores.get(daSong) < score) {
@@ -33,6 +37,7 @@ class Highscore
 			setScore(daSong, score);
 			if(rating >= 0) setRating(daSong, rating);
 		}
+		FlxG.save.flush();
 	}
 
 	public static function saveWeekScore(week:String, score:Int = 0, ?diff:Int = 0):Void
@@ -119,6 +124,10 @@ class Highscore
 		if (FlxG.save.data.songRating != null)
 		{
 			songRating = FlxG.save.data.songRating;
+		}
+		if (FlxG.save.data.completedSongs != null)
+		{
+			completedSongs = FlxG.save.data.completedSongs;
 		}
 	}
 }

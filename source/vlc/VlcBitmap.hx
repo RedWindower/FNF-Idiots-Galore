@@ -306,6 +306,7 @@ class VlcBitmap extends Bitmap
 		#if (cpp && !mobile)
 		videoWidth = libvlc.getWidth();
 		videoHeight = libvlc.getHeight();
+		if (videoWidth <= 0 || videoHeight <= 0) return;
 		duration = libvlc.getDuration();
 		length = libvlc.getLength();
 
@@ -340,9 +341,8 @@ class VlcBitmap extends Bitmap
 		bufferMem = [];
 		frameSize = videoWidth * videoHeight * 4;
 
-		setVolume(volume);
-
 		initComplete = true;
+		setVolume(volume);
 
 		if (onVideoReady != null)
 			onVideoReady();
@@ -355,6 +355,11 @@ class VlcBitmap extends Bitmap
 	{
 		#if (cpp && !mobile)
 		checkFlags();
+		if (isDisposed) return;
+		// VLC can report playing before the video format and frame buffer exist.
+		if (isPlaying && !initComplete && libvlc.getWidth() > 0 && libvlc.getHeight() > 0
+			&& (inWindow || libvlc.getPixelData() != null))
+			videoInitComplete();
 		render();
 		#end
 	}
@@ -370,17 +375,16 @@ class VlcBitmap extends Bitmap
 
 			#if (cpp && !mobile)
 			// if (isPlaying && texture != null) // (Stage3D)
-			if (isPlaying)
+			if (isPlaying && initComplete && !inWindow)
 			{
+				var pixels = libvlc.getPixelData();
+				if (pixels == null) return;
 				try
 				{
-					NativeArray.setUnmanagedData(bufferMem, libvlc.getPixelData(), frameSize);
+					NativeArray.setUnmanagedData(bufferMem, pixels, frameSize);
 					if (bufferMem != null)
 					{
-						// BitmapData
-						// libvlc.getPixelData() sometimes is null and the exe hangs ...
-						if (libvlc.getPixelData() != null)
-							this.bitmapData.setPixels(frameRect, Bytes.ofData(bufferMem));
+						this.bitmapData.setPixels(frameRect, Bytes.ofData(bufferMem));
 
 						// (Stage3D)
 						// texture.uploadFromByteArray( Bytes.ofData(cast(bufferMem)), 0 );
@@ -390,6 +394,9 @@ class VlcBitmap extends Bitmap
 				}
 				catch (e:Error)
 				{
+					trace('Failed to render video: ' + e);
+					isPlaying = false;
+					if (onError != null) onError();
 				}
 			}
 			#end
@@ -434,12 +441,7 @@ class VlcBitmap extends Bitmap
 
 	function statusOnPlaying()
 	{
-		if (!initComplete)
-		{
-			isPlaying = true;
-			initComplete = true;
-			videoInitComplete();
-		}
+		isPlaying = true;
 	}
 
 	function statusOnPaused()

@@ -15,7 +15,7 @@ class Updater
 {
     public static var GITHUB_REPO:String = 'RedWindower/FNF-Idiots-Galore';
     public static var ASSET_NAME:String = 'FNF-Idiots-Galore-windows.zip';
-    public static var CURRENT_VERSION:String = '0.0.4-v2';
+    public static var CURRENT_VERSION:String = '0.0.5';
 
     public static var latestVersion:String = '';
     public static var downloadUrl:String = null;

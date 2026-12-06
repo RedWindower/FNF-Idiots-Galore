@@ -28,18 +28,10 @@ typedef SwagSong =
 
 	@:optional var arrowSkin:String;
 	@:optional var splashSkin:String;
-	@:optional var keyCount:Int;
 }
 
 class Song
 {
-	public static function getKeyCount(song:SwagSong):Int
-	{
-		if (song == null || song.keyCount == null)
-			return 4;
-		return Std.int(Math.max(4, Math.min(8, song.keyCount)));
-	}
-
 	public var song:String;
 	public var notes:Array<SwagSection>;
 	public var events:Array<Dynamic>;

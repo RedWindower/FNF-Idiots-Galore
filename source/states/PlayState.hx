@@ -80,47 +80,6 @@ class PlayState extends MusicBeatState
 {
 	public static var STRUM_X = 42;
 	public static var STRUM_X_MIDDLESCROLL = -278;
-	static final NOTE_KEY_ACTIONS:Array<String> = ['note_left', 'note_down', 'note_up', 'note_right', 'note_5', 'note_6', 'note_7', 'note_8'];
-
-	public static function getNoteKeyActions(keyCount:Int):Array<String>
-	{
-		return NOTE_KEY_ACTIONS.slice(0, Std.int(Math.max(4, Math.min(8, keyCount))));
-	}
-
-	public static function getLaneSpacing(keyCount:Int):Float
-	{
-		if (keyCount <= 4 || FlxG.width <= 0)
-			return Note.swagWidth;
-
-		var spacing:Float = Math.min(Note.swagWidth, FlxG.width / (2 * keyCount));
-		if (ClientPrefs.data.middleScroll)
-			spacing = Math.min(spacing, FlxG.width / (4 * Math.ceil(keyCount / 2)));
-		return spacing;
-	}
-
-	public static function getLaneScale(keyCount:Int):Float
-	{
-		return getLaneSpacing(keyCount) / Note.swagWidth;
-	}
-
-	public static function getLaneStrumX(player:Int, lane:Int, keyCount:Int):Float
-	{
-		var spacing:Float = getLaneSpacing(keyCount);
-		if (ClientPrefs.data.middleScroll)
-		{
-			if (player == 1)
-				return FlxG.width / 2 - keyCount * spacing / 2 + lane * spacing;
-
-			var leftCount:Int = Std.int(Math.ceil(keyCount / 2));
-			if (lane < leftCount)
-				return FlxG.width / 4 - leftCount * spacing / 2 + lane * spacing;
-
-			var rightCount:Int = keyCount - leftCount;
-			return FlxG.width * 3 / 4 - rightCount * spacing / 2 + (lane - leftCount) * spacing;
-		}
-
-		return FlxG.width / 4 - keyCount * spacing / 2 + player * FlxG.width / 2 + lane * spacing;
-	}
 
 	public static var ratingStuff:Array<Dynamic> = [
 		['just end it brochacho', 0.2], //From 0% to 19%
@@ -300,7 +259,6 @@ class PlayState extends MusicBeatState
 
 	// Less laggy controls
 	private var keysArray:Array<String>;
-	public var lanesPerSide:Int = 4;
 	public var songName:String;
 
 	// Callbacks for stages
@@ -314,11 +272,7 @@ class PlayState extends MusicBeatState
 		if (ReplayData.isPlaying)
 			ReplayData.restartPlayback();
 
-		lanesPerSide = Song.getKeyCount(SONG);
-		Note.laneScale = getLaneScale(lanesPerSide);
-		keysArray = getNoteKeyActions(lanesPerSide);
-		strumsBlocked = [for (_ in 0...lanesPerSide) false];
-		ReplayData.held = [for (_ in 0...lanesPerSide) false];
+		keysArray = ['note_left', 'note_down', 'note_up', 'note_right'];
 
 		startCallback = startCountdown;
 		endCallback = endSong;
@@ -1383,10 +1337,10 @@ class PlayState extends MusicBeatState
 			for (songNotes in section.sectionNotes)
 			{
 				var daStrumTime:Float = songNotes[0];
-				var daNoteData:Int = Std.int(songNotes[1] % lanesPerSide);
+				var daNoteData:Int = Std.int(songNotes[1] % 4);
 				var gottaHitNote:Bool = section.mustHitSection;
 
-				if (songNotes[1] >= lanesPerSide)
+				if (songNotes[1] > 3)
 				{
 					gottaHitNote = !section.mustHitSection;
 				}
@@ -1400,13 +1354,11 @@ class PlayState extends MusicBeatState
 				var swagNote:Note = new Note(daStrumTime, daNoteData, oldNote);
 				swagNote.mustPress = gottaHitNote;
 				swagNote.sustainLength = songNotes[2];
-				swagNote.gfNote = (section.gfSection && (songNotes[1] < lanesPerSide));
+				swagNote.gfNote = (section.gfSection && (songNotes[1] < 4));
 				swagNote.noteType = songNotes[3];
 				if(!Std.isOfType(songNotes[3], String)) swagNote.noteType = ChartingState.noteTypeList[songNotes[3]]; //Backward compatibility + compatibility with Week 7 charts
 
 				swagNote.scrollFactor.set();
-				if (lanesPerSide > 4)
-					swagNote.x = getLaneStrumX(gottaHitNote ? 1 : 0, daNoteData, lanesPerSide);
 
 				unspawnNotes.push(swagNote);
 
@@ -1420,12 +1372,10 @@ class PlayState extends MusicBeatState
 
 						var sustainNote:Note = new Note(daStrumTime + (Conductor.stepCrochet * susNote), daNoteData, oldNote, true);
 						sustainNote.mustPress = gottaHitNote;
-						sustainNote.gfNote = (section.gfSection && (songNotes[1] < lanesPerSide));
+						sustainNote.gfNote = (section.gfSection && (songNotes[1] < 4));
 						sustainNote.noteType = swagNote.noteType;
 						sustainNote.scrollFactor.set();
 						sustainNote.parent = swagNote;
-						if (lanesPerSide > 4)
-							sustainNote.x = getLaneStrumX(gottaHitNote ? 1 : 0, daNoteData, lanesPerSide);
 						unspawnNotes.push(sustainNote);
 						swagNote.tail.push(sustainNote);
 
@@ -1448,8 +1398,8 @@ class PlayState extends MusicBeatState
 							oldNote.updateHitbox();
 						}
 
-						if (lanesPerSide <= 4 && sustainNote.mustPress) sustainNote.x += FlxG.width / 2; // general offset
-						else if(lanesPerSide <= 4 && ClientPrefs.data.middleScroll)
+						if (sustainNote.mustPress) sustainNote.x += FlxG.width / 2; // general offset
+						else if(ClientPrefs.data.middleScroll)
 						{
 							sustainNote.x += 310;
 							if(daNoteData > 1) //Up and Right
@@ -1458,11 +1408,11 @@ class PlayState extends MusicBeatState
 					}
 				}
 
-				if (lanesPerSide <= 4 && swagNote.mustPress)
+				if (swagNote.mustPress)
 				{
 					swagNote.x += FlxG.width / 2; // general offset
 				}
-				else if(lanesPerSide <= 4 && ClientPrefs.data.middleScroll)
+				else if(ClientPrefs.data.middleScroll)
 				{
 					swagNote.x += 310;
 					if(daNoteData > 1) //Up and Right
@@ -1554,7 +1504,7 @@ class PlayState extends MusicBeatState
 	{
 		var strumLineX:Float = ClientPrefs.data.middleScroll ? STRUM_X_MIDDLESCROLL : STRUM_X;
 		var strumLineY:Float = ClientPrefs.data.downScroll ? (FlxG.height - 150) : 50;
-		for (i in 0...lanesPerSide)
+		for (i in 0...4)
 		{
 			// FlxG.log.add(i);
 			var targetAlpha:Float = 1;
@@ -1579,7 +1529,7 @@ class PlayState extends MusicBeatState
 				playerStrums.add(babyArrow);
 			else
 			{
-				if(ClientPrefs.data.middleScroll && lanesPerSide <= 4)
+				if(ClientPrefs.data.middleScroll)
 				{
 					babyArrow.x += 310;
 					if(i > 1) { //Up and Right
@@ -1591,10 +1541,6 @@ class PlayState extends MusicBeatState
 
 			strumLineNotes.add(babyArrow);
 			babyArrow.postAddedToGroup();
-			if (lanesPerSide > 4)
-			{
-				babyArrow.x = getLaneStrumX(player, i, lanesPerSide);
-			}
 		}
 	}
 
@@ -2972,7 +2918,7 @@ class PlayState extends MusicBeatState
 			var suffix:String = '';
 			if(note != null) suffix = note.animSuffix;
 
-			var animToPlay:String = singAnimations[Std.int(Math.abs(direction) % singAnimations.length)] + 'miss' + suffix;
+			var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length-1, direction)))] + 'miss' + suffix;
 			char.playAnim(animToPlay, true);
 
 			if(char != gf && lastCombo > 5 && gf != null && gf.animOffsets.exists('sad'))
@@ -3004,7 +2950,7 @@ class PlayState extends MusicBeatState
 					altAnim = '-alt';
 
 			var char:Character = dad;
-			var animToPlay:String = singAnimations[Std.int(Math.abs(note.noteData) % singAnimations.length)] + altAnim;
+			var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length-1, note.noteData)))] + altAnim;
 			if(note.gfNote) char = gf;
 
 			if(char != null)
@@ -3059,7 +3005,7 @@ class PlayState extends MusicBeatState
 		}
 
 		if(!note.noAnimation) {
-			var animToPlay:String = singAnimations[Std.int(Math.abs(note.noteData) % singAnimations.length)];
+			var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length-1, note.noteData)))];
 
 			var char:Character = boyfriend;
 			var animCheck:String = 'hey';

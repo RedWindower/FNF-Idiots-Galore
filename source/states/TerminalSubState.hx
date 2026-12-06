@@ -112,13 +112,17 @@ class TerminalSubState extends MusicBeatSubstate
 			case '/help':
 				transcript.push('Available commands:');
 				transcript.push('  /help             Lists available commands.');
-				transcript.push('  /play scratch-it  Starts Scratch-It.');
+				transcript.push('  /play  Starts A Song.');
 			case '/play scratch-it':
 				output.text = transcript.join('\n');
-				leave(true);
+				leave(true, 'scratch-it');
+				return;
+			case '/play scenery':
+				output.text = transcript.join('\n');
+				leave(true, 'scenery');
 				return;
 			case '/play':
-				transcript.push('Usage: /play scratch-it');
+				transcript.push('u gotta type a fucking song dickweed :/');
 			default:
 				transcript.push("'" + command + "' is not recognized as a command. Type /help for a list of commands.");
 		}
@@ -128,7 +132,7 @@ class TerminalSubState extends MusicBeatSubstate
 		output.text = transcript.join('\n');
 	}
 
-	function leave(launchedSong:Bool)
+	function leave(launchedSong:Bool, song:String = 'scratch-it')
 	{
 		if (leaving)
 			return;
@@ -141,7 +145,7 @@ class TerminalSubState extends MusicBeatSubstate
 			onExit(launchedSong);
 			if (launchedSong)
 			{
-				PlayState.SONG = Song.loadFromJson('scratch-it', 'scratch-it');
+				PlayState.SONG = Song.loadFromJson(song, song);
 				PlayState.isStoryMode = false;
 				PlayState.storyDifficulty = 1;
 				LoadingState.loadAndSwitchState(new PlayState());

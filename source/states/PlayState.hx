@@ -32,6 +32,7 @@ import states.editors.CharacterEditorState;
 
 import substates.PauseSubState;
 import substates.GameOverSubstate;
+import substates.ResultsSubstate;
 
 #if !flash
 import flixel.addons.display.FlxRuntimeShader;
@@ -219,6 +220,12 @@ class PlayState extends MusicBeatState
 
 	public static var campaignScore:Int = 0;
 	public static var campaignMisses:Int = 0;
+	public static var campaignPercent:Float = 0;
+	public static var songsPlayed:Int = 0;
+	public static var campaignSicks:Int = 0;
+	public static var campaignGoods:Int = 0;
+	public static var campaignBads:Int = 0;
+	public static var campaignShits:Int = 0;
 	public static var seenCutscene:Bool = false;
 	public static var deathCounter:Int = 0;
 
@@ -2369,24 +2376,33 @@ class PlayState extends MusicBeatState
 			{
 				campaignScore += songScore;
 				campaignMisses += songMisses;
+				campaignPercent += ratingPercent * 100;
+				songsPlayed++;
+				campaignSicks += ratingsData[0].hits;
+				campaignGoods += ratingsData[1].hits;
+				campaignBads += ratingsData[2].hits;
+				campaignShits += ratingsData[3].hits;
 
 				storyPlaylist.remove(storyPlaylist[0]);
 
 				if (storyPlaylist.length <= 0)
 				{
 					Mods.loadTopMod();
-					FlxG.sound.playMusic(Paths.music('freakyMenu'));
 					#if DISCORD_ALLOWED DiscordClient.resetClientID(); #end
 
-					MusicBeatState.switchState(new StoryMenuState());
-
-					// if ()
 					if(!ClientPrefs.getGameplaySetting('practice') && !ClientPrefs.getGameplaySetting('botplay')) {
 						StoryMenuState.weekCompleted.set(WeekData.weeksList[storyWeek], true);
 						Highscore.saveWeekScore(WeekData.getWeekFileName(), campaignScore, storyDifficulty);
 
 						FlxG.save.data.weekCompleted = StoryMenuState.weekCompleted;
 						FlxG.save.flush();
+					}
+
+					if (ReplayData.isPlaying) {
+						FlxG.sound.playMusic(Paths.music('freakyMenu'));
+						MusicBeatState.switchState(new StoryMenuState());
+					} else {
+						openSubState(new ResultsSubstate());
 					}
 					changedDifficulty = false;
 				}
@@ -2414,10 +2430,12 @@ class PlayState extends MusicBeatState
 				#if DISCORD_ALLOWED DiscordClient.resetClientID(); #end
 
 				if (ReplayData.isPlaying)
+				{
 					MusicBeatState.switchState(new MainMenuState());
+					FlxG.sound.playMusic(Paths.music('freakyMenu'));
+				}
 				else
-					MusicBeatState.switchState(new FreeplayState());
-				FlxG.sound.playMusic(Paths.music('freakyMenu'));
+					openSubState(new ResultsSubstate());
 				changedDifficulty = false;
 			}
 			transitioning = true;

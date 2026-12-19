@@ -300,6 +300,12 @@ class StoryMenuState extends MusicBeatState
 				PlayState.SONG = Song.loadFromJson(PlayState.storyPlaylist[0].toLowerCase() + diffic, PlayState.storyPlaylist[0].toLowerCase());
 				PlayState.campaignScore = 0;
 				PlayState.campaignMisses = 0;
+				PlayState.campaignPercent = 0;
+				PlayState.songsPlayed = 0;
+				PlayState.campaignSicks = 0;
+				PlayState.campaignGoods = 0;
+				PlayState.campaignBads = 0;
+				PlayState.campaignShits = 0;
 			}
 			catch(e:Dynamic)
 			{

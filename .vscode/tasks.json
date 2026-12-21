@@ -11,6 +11,17 @@
 				"assets\\shared\\images\\gallery"
 			],
 			"isBackground": false
+		},
+		{
+			"label": "Haxe type-check (lime build windows -verbose -Dno-compilation)",
+			"type": "shell",
+			"command": "cmd",
+			"args": [
+				"/c",
+				"haxelib run lime build windows -D no-compilation 2>&1 | findstr /C:\"error\" /C:\"Error\" /C:\"characters\" /C:\"AssetPreloader\" /C:\"CustomFadeTransition\" /C:\"MainMenuState\" /C:\"CachingState\" /C:\"Paths.hx\" /C:\"LoadingState\" || echo TYPECHECK_DONE"
+			],
+			"isBackground": false,
+			"group": "build"
 		}
 	]
 }

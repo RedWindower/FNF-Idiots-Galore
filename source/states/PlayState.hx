@@ -7,6 +7,10 @@ import backend.Song;
 import backend.Section;
 import backend.Rating;
 import backend.ReplayData;
+import backend.MP4Handler;
+import cutscenes.CutsceneData;
+import cutscenes.ScriptedCutscene;
+import states.CutsceneState;
 
 import flixel.FlxBasic;
 import flixel.FlxObject;
@@ -624,6 +628,8 @@ class PlayState extends MusicBeatState
 			}
 		#end
 
+		setupDataCutscene();
+
 		startCallback();
 		RecalculateRating();
 
@@ -888,6 +894,78 @@ class PlayState extends MusicBeatState
 			endSong();
 		else
 			startCountdown();
+	}
+
+	// ---- data-driven cutscenes (data/<song>/cutscene.json, see cutscenes.CutsceneData) ----
+	public var dataCutscene:CutsceneFile = null;
+	public var scriptedCutscene:ScriptedCutscene = null;
+	var cutsceneVideo:MP4Handler = null;
+
+	function setupDataCutscene()
+	{
+		dataCutscene = CutsceneData.loadForSong(SONG.song);
+		if(dataCutscene == null || !CutsceneData.shouldPlay(dataCutscene)) return;
+
+		if(CutsceneData.isVideo(dataCutscene))
+		{
+			// Start videos are played by CutsceneState before this state is even created
+			if(!CutsceneData.playsAtStart(dataCutscene))
+				endCallback = function() playCutsceneVideo(dataCutscene.video, function() endSong());
+			return;
+		}
+
+		if(dataCutscene.type != 'scripted') return;
+		if(CutsceneData.playsAtStart(dataCutscene))
+			startCallback = function() playScriptedCutscene(function() afterTestOr(function() startCountdown()));
+		else
+			endCallback = function() playScriptedCutscene(function() afterTestOr(function() endSong()));
+	}
+
+	function playScriptedCutscene(onDone:Void->Void)
+	{
+		inCutscene = true;
+		scriptedCutscene = new ScriptedCutscene(dataCutscene, function()
+		{
+			scriptedCutscene = null;
+			onDone();
+		});
+		scriptedCutscene.start();
+	}
+
+	function playCutsceneVideo(name:String, onDone:Void->Void)
+	{
+		var path:String = CutsceneState.getVideoPath(name);
+		if(path == null)
+		{
+			FlxG.log.warn('Couldnt find video file: ' + name);
+			afterTestOr(onDone);
+			return;
+		}
+		inCutscene = true;
+		cutsceneVideo = new MP4Handler();
+		cutsceneVideo.onFinish = function()
+		{
+			cutsceneVideo = null;
+			inCutscene = false;
+			afterTestOr(onDone);
+		};
+		cutsceneVideo.playMP4(path, null);
+	}
+
+	// When testing from the cutscene editor, go back there instead of continuing the song
+	function afterTestOr(next:Void->Void)
+	{
+		if(CutsceneData.testMode)
+		{
+			var song:String = CutsceneData.testSong;
+			var edited:CutsceneFile = CutsceneData.testData;
+			CutsceneData.testMode = false;
+			CutsceneData.testData = null;
+			if(FlxG.sound.music != null) FlxG.sound.music.stop();
+			MusicBeatState.switchState(new states.editors.CutsceneEditorState(song, edited));
+			return;
+		}
+		next();
 	}
 
 	var dialogueCount:Int = 0;
@@ -1683,6 +1761,11 @@ class PlayState extends MusicBeatState
 				openPauseMenu();
 			}
 		}
+
+		if (scriptedCutscene != null && dataCutscene != null && dataCutscene.canSkip && FlxG.keys.justPressed.ENTER)
+			scriptedCutscene.skip();
+		if (cutsceneVideo != null && dataCutscene != null && dataCutscene.canSkip && FlxG.keys.justPressed.ENTER)
+			cutsceneVideo.skipVideo();
 
 		if(!endingSong && !inCutscene && allowDebugKeys)
 		{
@@ -3117,6 +3200,14 @@ class PlayState extends MusicBeatState
 
 		FlxG.stage.removeEventListener(KeyboardEvent.KEY_DOWN, onKeyPress);
 		FlxG.stage.removeEventListener(KeyboardEvent.KEY_UP, onKeyRelease);
+		// Leaving mid-test (pause menu exit etc.) must not leak test mode into normal play
+		CutsceneData.testMode = false;
+		CutsceneData.testData = null;
+		if (cutsceneVideo != null)
+		{
+			cutsceneVideo.dispose();
+			cutsceneVideo = null;
+		}
 		if (ReplayData.isPlaying)
 			ReplayData.stopPlayback();
 		FlxG.animationTimeScale = 1;

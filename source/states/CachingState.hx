@@ -3,208 +3,148 @@ package states;
 import flixel.FlxG;
 import flixel.FlxSprite;
 import flixel.text.FlxText;
-import flixel.tweens.FlxTween;
 import flixel.util.FlxColor;
-import flixel.util.FlxTimer;
-import openfl.utils.AssetType;
-import openfl.utils.Assets as OpenFlAssets;
-import Intro;
-
+import flixel.addons.transition.FlxTransitionableState;
+import backend.AssetPreloader;
+import states.TitleState;
 class CachingState extends MusicBeatState
 {
-	var bg:FlxSprite;
-	var splashImage:FlxSprite;
-	var barBack:FlxSprite;
-	var barFill:FlxSprite;
-	var loadingText:FlxText;
+	var toBeDone:Int = 0;
+	var done:Int = 0;
+	var loaded:Bool = false;
+	var switching:Bool = false;
 
-	var queue:Array<String> = [];
-	var assetTypes:Map<String, AssetType> = [];
-	var totalAssets:Int = 0;
-	var loadedAssets:Int = 0;
-	var cacheStarted:Bool = false;
-	var cacheDone:Bool = false;
-	var cacheFinished:Bool = false;
+	var text:FlxText;
+	var skipText:FlxText;
+	var logo:FlxSprite;
+	var preloader:AssetPreloader;
 
-	inline static var ASSETS_PER_FRAME:Int = 4;
-	inline static var FADE_TIME:Float = 0.6;
-	inline static var DONE_HOLD_TIME:Float = 0.3;
+	inline static var CHARACTERS_DIR:String = 'images/characters';
+	inline static var SONGS_DIR:String = 'assets/songs';
 
 	override function create()
 	{
+		// Prefs normally get loaded on the title screen, but the cacher needs them now.
+		FlxG.save.bind('funkin', CoolUtil.getSavePath());
+		ClientPrefs.loadPrefs();
+		FlxG.mouse.visible = false;
+		FlxG.worldBounds.set(0, 0);
+
+		FlxTransitionableState.skipNextTransOut = true;
 		super.create();
 
-		bg = new FlxSprite().makeGraphic(FlxG.width, FlxG.height, FlxColor.BLACK);
-		add(bg);
+		logo = new FlxSprite().loadGraphic(Paths.image('logo'));
+		logo.setGraphicSize(Std.int(logo.width * 0.6));
+		logo.updateHitbox();
+		logo.screenCenter();
+		logo.y -= 70;
+		logo.antialiasing = ClientPrefs.data.antialiasing;
+		logo.alpha = 0;
+		add(logo);
 
-		splashImage = new FlxSprite().loadGraphic(Paths.image('newgrounds_logo'));
-		splashImage.antialiasing = ClientPrefs.data.antialiasing;
-		splashImage.screenCenter();
-		splashImage.alpha = 0;
-		add(splashImage);
+		text = new FlxText(0, logo.y + logo.height + 40, FlxG.width, "Loading...", 34);
+		text.setFormat(Paths.font('vcr.ttf'), 34, FlxColor.WHITE, CENTER);
+		text.alpha = 0;
+		add(text);
 
-		var barWidth:Int = Std.int(FlxG.width * 0.6);
-		var barHeight:Int = 18;
-		var barX:Float = (FlxG.width - barWidth) * 0.5;
-		var barY:Float = splashImage.y + splashImage.height + 24;
+		skipText = new FlxText(0, FlxG.height - 40, FlxG.width, "Press ENTER to skip caching", 18);
+		skipText.setFormat(Paths.font('vcr.ttf'), 18, 0xFF9A9A9A, CENTER);
+		skipText.alpha = 0;
+		add(skipText);
+		FlxTween.tween(skipText, {alpha: 1}, 0.8, {startDelay: 0.6});
 
-		barBack = new FlxSprite(barX, barY).makeGraphic(barWidth, barHeight, 0xFF262626);
-		barBack.alpha = 0;
-		add(barBack);
+		preloader = new AssetPreloader(true);
 
-		barFill = new FlxSprite(barBack.x + 2, barBack.y + 2).makeGraphic(barWidth - 4, barHeight - 4, FlxColor.WHITE);
-		barFill.origin.set(0, 0);
-		barFill.scale.x = 0;
-		barFill.alpha = 0;
-		add(barFill);
-
-		loadingText = new FlxText(0, barBack.y + 26, FlxG.width, "Preparing cache...", 24);
-		loadingText.setFormat(Paths.font("vcr.ttf"), 24, FlxColor.WHITE, "center");
-		loadingText.alpha = 0;
-		add(loadingText);
-
-		queue = buildAssetQueue();
-		totalAssets = queue.length;
-
-		FlxTween.tween(splashImage, {alpha: 1}, FADE_TIME, {
-			onComplete: function(_)
+		#if sys
+		if (ClientPrefs.data.cacheImages)
+		{
+			trace("caching images...");
+			var charDir:String = FileSystem.absolutePath(Paths.getSharedPath(CHARACTERS_DIR));
+			if (FileSystem.exists(charDir))
 			{
-				cacheStarted = true;
-				FlxTween.tween(barBack, {alpha: 1}, 0.2);
-				FlxTween.tween(barFill, {alpha: 1}, 0.2);
-				FlxTween.tween(loadingText, {alpha: 1}, 0.2);
-				loadingText.text = "Caching Assets... (ENTER to skip)";
+				for (file in FileSystem.readDirectory(charDir))
+				{
+					if (!file.endsWith('.png')) continue;
+					preloader.addImageFile(Paths.getSharedPath('$CHARACTERS_DIR/$file'), file.replace('.png', ''));
+				}
 			}
-		});
+		}
+
+		trace("caching music...");
+		var songsDir:String = FileSystem.absolutePath(SONGS_DIR);
+		if (FileSystem.exists(songsDir))
+		{
+			for (song in FileSystem.readDirectory(songsDir))
+			{
+				if (!FileSystem.isDirectory('$songsDir/$song')) continue;
+				preloader.addInst(song);
+				preloader.addVoices(song);
+				preloader.addVoices(song, 'Player');
+				preloader.addVoices(song, 'Opponent');
+			}
+		}
+		#end
+
+		trace('starting caching..');
+		preloader.start();
+		toBeDone = preloader.total;
+		trace('LOADING: $toBeDone OBJECTS.');
 	}
 
 	override function update(elapsed:Float)
 	{
-		super.update(elapsed);
-
-		if (cacheStarted && FlxG.keys.justPressed.ENTER && !cacheFinished && !cacheDone)
+		if (!loaded && !switching && (FlxG.keys.justPressed.ENTER || controls.ACCEPT))
 		{
-			skipToTitle();
+			skipCaching();
+			super.update(elapsed);
 			return;
 		}
 
-		if (!cacheStarted || cacheFinished || cacheDone) return;
+		preloader.update();
+		done = preloader.done;
 
-		var i:Int = 0;
-		while (i < ASSETS_PER_FRAME && queue.length > 0)
+		if (toBeDone != 0 && done != toBeDone)
 		{
-			var id:String = queue.shift();
-			cacheAsset(id);
-			loadedAssets++;
-			i++;
+			// Truncate to two decimals like Kade's HelperFunctions.truncateFloat did.
+			var alpha:Float = Math.floor(done / toBeDone * 100) / 100;
+			logo.alpha = alpha;
+			text.alpha = alpha;
+			text.text = 'Loading... ($done/$toBeDone)';
 		}
 
-		var progress:Float = (totalAssets > 0) ? (loadedAssets / totalAssets) : 1;
-		barFill.scale.x = progress;
-		barFill.updateHitbox();
-
-		if (queue.length == 0)
-			finishAndGoToTitle();
-	}
-
-	function buildAssetQueue():Array<String>
-	{
-		var result:Array<String> = [];
-		var supportedTypes:Array<AssetType> = [IMAGE, SOUND, MUSIC, FONT, TEXT, BINARY];
-		for (id in OpenFlAssets.list())
+		if (preloader.finished && !loaded)
 		{
-			if (!shouldCacheAsset(id)) continue;
-
-			var type = getAssetType(id, supportedTypes);
-			if (type != null)
-			{
-				assetTypes.set(id, type);
-				result.push(id);
-			}
+			loaded = true;
+			logo.alpha = 1;
+			text.alpha = 1;
+			text.text = 'Loading... ($toBeDone/$toBeDone)';
+			trace("Finished caching...");
+			new FlxTimer().start(0.35, function(_) goToIntro());
 		}
-		return result;
+
+		super.update(elapsed);
 	}
 
-	function shouldCacheAsset(id:String):Bool
+	function skipCaching():Void
 	{
-		var key:String = id.toLowerCase();
-		if (key.indexOf("assets/shared/images/") != -1) return true;
-		if (key.indexOf("assets/songs/") != -1 || key.indexOf("songs:") == 0) return true;
-		if (key.indexOf("assets/videos/") != -1) return true;
-		if (key.indexOf("/data/") != -1) return true;
-		return false;
+		loaded = true;
+		preloader.cancel();
+		trace('Caching skipped at $done/$toBeDone');
+		text.alpha = 1;
+		text.text = 'Skipped! ($done/$toBeDone cached)';
+		goToIntro();
 	}
 
-	function cacheAsset(id:String):Void
+	function goToIntro():Void
 	{
-		var type:Null<AssetType> = assetTypes.get(id);
-		if (type == null) return;
-		try
+		if (switching) return;
+		switching = true;
+		FlxTween.tween(logo, {alpha: 0}, 0.3);
+		FlxTween.tween(skipText, {alpha: 0}, 0.3);
+		FlxTween.tween(text, {alpha: 0}, 0.3, {onComplete: function(_)
 		{
-			switch (type)
-			{
-				case IMAGE:
-					OpenFlAssets.getBitmapData(id);
-				case SOUND | MUSIC:
-					OpenFlAssets.getSound(id);
-				case FONT:
-					OpenFlAssets.getFont(id);
-				case TEXT:
-					OpenFlAssets.getText(id);
-				case BINARY:
-					OpenFlAssets.getBytes(id);
-				default:
-			}
-		}
-		catch (e)
-		{
-			trace('Failed to cache asset "$id": $e');
-		}
-	}
-
-	function getAssetType(id:String, supportedTypes:Array<AssetType>):Null<AssetType>
-	{
-		for (type in supportedTypes)
-		{
-			if (OpenFlAssets.exists(id, type))
-				return type;
-		}
-		return null;
-	}
-
-	function finishAndGoToTitle():Void
-	{
-		if (cacheFinished || cacheDone) return;
-		cacheDone = true;
-		loadingText.text = "Done!";
-
-		new FlxTimer().start(DONE_HOLD_TIME, function(_)
-		{
-			cacheFinished = true;
-			FlxTween.tween(splashImage, {alpha: 0}, FADE_TIME);
-			FlxTween.tween(barBack, {alpha: 0}, FADE_TIME);
-			FlxTween.tween(barFill, {alpha: 0}, FADE_TIME);
-			FlxTween.tween(loadingText, {alpha: 0}, FADE_TIME);
-			new FlxTimer().start(FADE_TIME, function(_)
-			{
-				MusicBeatState.switchState(new Intro());
-			});
-		});
-	}
-
-	function skipToTitle():Void
-	{
-		if (cacheFinished) return;
-		cacheDone = true;
-		cacheFinished = true;
-		loadingText.text = "Skipped!";
-		FlxTween.tween(splashImage, {alpha: 0}, 0.25);
-		FlxTween.tween(barBack, {alpha: 0}, 0.25);
-		FlxTween.tween(barFill, {alpha: 0}, 0.25);
-		FlxTween.tween(loadingText, {alpha: 0}, 0.25);
-		new FlxTimer().start(0.25, function(_)
-		{
-			MusicBeatState.switchState(new Intro());
-		});
+			FlxTransitionableState.skipNextTransIn = true;
+			MusicBeatState.switchState(new TitleState());
+		}});
 	}
 }

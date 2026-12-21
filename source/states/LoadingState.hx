@@ -4,6 +4,7 @@ import lime.app.Promise;
 import lime.app.Future;
 
 import flixel.FlxState;
+import flixel.addons.transition.FlxTransitionableState;
 
 import openfl.utils.Assets;
 import lime.utils.Assets as LimeAssets;
@@ -11,6 +12,8 @@ import lime.utils.AssetLibrary;
 import lime.utils.AssetManifest;
 
 import backend.StageData;
+import backend.AssetPreloader;
+import backend.Song.SwagSong;
 
 import haxe.io.Path;
 
@@ -142,9 +145,69 @@ class LoadingState extends MusicBeatState
 		return Paths.voices(PlayState.SONG.song);
 	}
 	
-	inline static public function loadAndSwitchState(target:FlxState, stopMusic = false)
+	static public function loadAndSwitchState(target:FlxState, stopMusic = false)
 	{
-		MusicBeatState.switchState(getNextState(target, stopMusic));
+		var next:FlxState = getNextState(target, stopMusic);
+
+		// Pre-song video cutscene (data/<song>/cutscene.json or the legacy map in CutsceneState)
+		if ((next is PlayState) && PlayState.SONG != null)
+		{
+			if (CutsceneState.justPlayed)
+				CutsceneState.justPlayed = false;
+			else
+			{
+				var video:String = CutsceneState.videoForSong(PlayState.SONG.song);
+				if (video != null)
+				{
+					var file = cutscenes.CutsceneData.loadForSong(PlayState.SONG.song);
+					var canSkip:Bool = file != null ? file.canSkip : true;
+					CustomFadeTransition.preloader = null;
+					MusicBeatState.switchState(new CutsceneState(video, next, canSkip));
+					return;
+				}
+			}
+		}
+
+		if (!FlxTransitionableState.skipNextTransIn)
+			CustomFadeTransition.preloader = buildPreloader(next);
+		MusicBeatState.switchState(next);
+	}
+
+	/**
+	 * Queues the song's audio and the three characters' sheets so the transition can show
+	 * real progress while they decode. Returns null when there's nothing left to load.
+	 */
+	static function buildPreloader(target:FlxState):AssetPreloader
+	{
+		if (!(target is PlayState) || PlayState.SONG == null) return null;
+
+		var song:SwagSong = PlayState.SONG;
+		var loader:AssetPreloader = new AssetPreloader();
+
+		loader.addInst(song.song);
+
+		var bfJson:Dynamic = loader.addCharacter(song.player1);
+		var dadJson:Dynamic = loader.addCharacter(song.player2);
+		if (song.gfVersion != null && song.gfVersion.length > 0)
+			loader.addCharacter(song.gfVersion);
+
+		if (song.needsVoices)
+		{
+			var playerSuffix:String = vocalsSuffix(bfJson, 'Player');
+			var oppSuffix:String = vocalsSuffix(dadJson, 'Opponent');
+			if (!loader.addVoices(song.song, playerSuffix))
+				loader.addVoices(song.song);
+			loader.addVoices(song.song, oppSuffix);
+		}
+
+		return loader.queued > 0 ? loader : null;
+	}
+
+	static function vocalsSuffix(json:Dynamic, fallback:String):String
+	{
+		if (json != null && json.vocals_file != null && Std.string(json.vocals_file).length > 0)
+			return json.vocals_file;
+		return fallback;
 	}
 	
 	static function getNextState(target:FlxState, stopMusic = false):FlxState

@@ -14,6 +14,8 @@ class MP4Handler
 	public static var video:Video;
 	public static var netStream:NetStream;
 	public static var finishCallback:FlxState;
+	/** When set, called instead of switching state once the video ends or is skipped. */
+	public var onFinish:Void->Void;
 	static var hasFinished:Bool = false;
 	public var ready(default, null):Bool = false;
 
@@ -242,7 +244,16 @@ class MP4Handler
 		var targetState = finishCallback;
 		finishCallback = null;
 
-		if (targetState != null)
+		if (disposeOnly)
+			return;
+
+		if (onFinish != null)
+		{
+			var cb = onFinish;
+			onFinish = null;
+			cb();
+		}
+		else if (targetState != null)
 		{
 			LoadingState.loadAndSwitchState(targetState);
 		}
@@ -254,6 +265,15 @@ class MP4Handler
 
 	public function skipVideo():Void
 	{
+		finishVideo();
+	}
+
+	var disposeOnly:Bool = false;
+	/** Tears the video down without firing any callback or switching state. */
+	public function dispose():Void
+	{
+		disposeOnly = true;
+		onFinish = null;
 		finishVideo();
 	}
 }

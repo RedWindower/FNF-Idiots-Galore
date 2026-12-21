@@ -430,21 +430,27 @@ class Paths
 
 	public static var currentTrackedSounds:Map<String, Sound> = [];
 	public static function returnSound(path:Null<String>, key:String, ?library:String) {
+		var location:SoundLocation = resolveSound(path, key, library);
+		if(!currentTrackedSounds.exists(location.cacheKey) && location.source != null)
+			currentTrackedSounds.set(location.cacheKey, loadSoundRaw(location));
+		localTrackedAssets.push(location.cacheKey);
+		return currentTrackedSounds.get(location.cacheKey);
+	}
+
+	/**
+	 * Figures out where a sound lives (mod file or embedded asset) and the key it gets cached under,
+	 * without loading anything. `source` is null when the sound doesn't exist.
+	 */
+	public static function resolveSound(path:Null<String>, key:String, ?library:String):SoundLocation
+	{
 		#if MODS_ALLOWED
 		var modLibPath:String = '';
 		if (library != null) modLibPath = '$library/';
 		if (path != null) modLibPath += '$path';
 
 		var file:String = modsSounds(modLibPath, key);
-		if(FileSystem.exists(file)) {
-			if(!currentTrackedSounds.exists(file))
-			{
-				currentTrackedSounds.set(file, Sound.fromFile(file));
-				//trace('precached mod sound: $file');
-			}
-			localTrackedAssets.push(file);
-			return currentTrackedSounds.get(file);
-		}
+		if(FileSystem.exists(file))
+			return {cacheKey: file, source: file, isFile: true};
 		#end
 
 		// I hate this so god damn much
@@ -452,19 +458,65 @@ class Paths
 		if(path != null) gottenPath = '$path/$gottenPath';
 		gottenPath = getPath(gottenPath, SOUND, library);
 		gottenPath = gottenPath.substring(gottenPath.indexOf(':') + 1, gottenPath.length);
-		// trace(gottenPath);
-		if(!currentTrackedSounds.exists(gottenPath))
-		{
-			var retKey:String = (path != null) ? '$path/$key' : key;
-			retKey = ((path == 'songs') ? 'songs:' : '') + getPath('$retKey.$SOUND_EXT', SOUND, library);
-			if(OpenFlAssets.exists(retKey, SOUND))
-			{
-				currentTrackedSounds.set(gottenPath, OpenFlAssets.getSound(retKey));
-				//trace('precached vanilla sound: $retKey');
-			}
-		}
-		localTrackedAssets.push(gottenPath);
-		return currentTrackedSounds.get(gottenPath);
+
+		var retKey:String = (path != null) ? '$path/$key' : key;
+		retKey = ((path == 'songs') ? 'songs:' : '') + getPath('$retKey.$SOUND_EXT', SOUND, library);
+		if(OpenFlAssets.exists(retKey, SOUND))
+			return {cacheKey: gottenPath, source: retKey, isFile: false};
+
+		return {cacheKey: gottenPath, source: null, isFile: false};
+	}
+
+	/**
+	 * Decodes a sound without touching any cache. Safe to call from a worker thread.
+	 */
+	public static function loadSoundRaw(location:SoundLocation):Sound
+	{
+		if(location == null || location.source == null) return null;
+		#if MODS_ALLOWED
+		if(location.isFile) return Sound.fromFile(location.source);
+		#end
+		return OpenFlAssets.getSound(location.source, false);
+	}
+
+	/**
+	 * Puts an already decoded sound into the tracked cache. Main thread only.
+	 */
+	public static function registerSound(cacheKey:String, sound:Sound):Sound
+	{
+		if(sound != null && !currentTrackedSounds.exists(cacheKey))
+			currentTrackedSounds.set(cacheKey, sound);
+		if(!localTrackedAssets.contains(cacheKey))
+			localTrackedAssets.push(cacheKey);
+		return currentTrackedSounds.get(cacheKey);
+	}
+
+	/**
+	 * Resolves the file/asset id `image()` would cache a key under, or null if it doesn't exist.
+	 */
+	public static function resolveImageFile(key:String, ?library:String = null):String
+	{
+		#if MODS_ALLOWED
+		var modFile:String = modsImages(key);
+		if (FileSystem.exists(modFile)) return modFile;
+		#end
+		var file:String = getPath('images/$key.png', IMAGE, library);
+		if (OpenFlAssets.exists(file, IMAGE)) return file;
+		return null;
+	}
+
+	/**
+	 * Decodes a bitmap without touching any cache. Safe to call from a worker thread;
+	 * hand the result to `cacheBitmap()` on the main thread.
+	 */
+	public static function loadBitmapRaw(file:String):BitmapData
+	{
+		if(file == null) return null;
+		#if MODS_ALLOWED
+		if (FileSystem.exists(file)) return BitmapData.fromFile(file);
+		#end
+		if (OpenFlAssets.exists(file, IMAGE)) return OpenFlAssets.getBitmapData(file, false);
+		return null;
 	}
 
 	#if MODS_ALLOWED
@@ -617,4 +669,13 @@ class Paths
 		return null;
 	}*/
 	#end
+}
+
+typedef SoundLocation = {
+	/** Key used in `Paths.currentTrackedSounds` / `localTrackedAssets`. */
+	var cacheKey:String;
+	/** Mod file path or OpenFL asset id. Null when the sound doesn't exist. */
+	var source:Null<String>;
+	/** True when `source` is a loose file on disk rather than an asset id. */
+	var isFile:Bool;
 }

@@ -1,7 +1,9 @@
 package states;
 import flixel.FlxObject;
 import flixel.addons.transition.FlxTransitionableState;
+import flixel.addons.display.FlxBackdrop;
 import flixel.effects.FlxFlicker;
+import flixel.util.FlxAxes;
 import backend.Highscore;
 import backend.WeekData;
 import states.editors.MasterEditorMenu;
@@ -20,6 +22,16 @@ class MainMenuState extends MusicBeatState
     ];
     var itemAssets:Array<String> = ['play', 'freeplay', 'credits'];
     var itemBaseX:Array<Float> = [];
+    // Everything that isn't the background or a menu button; gets swept away on confirm
+    var hudBits:Array<FlxSprite> = [];
+    // Confirm animation state
+    var flyingItem:FlxSprite;
+    var flyBaseX:Float = 0;
+    var flyBaseY:Float = 0;
+    var shakeTime:Float = 0;
+    var shaking:Bool = false;
+    var flyingAway:Bool = false;
+    inline static var BG_TAKEOFF_SPEED:Float = -1900;
     // Bottom dropdown menu
     var dropGroup:FlxSpriteGroup;
     var dropBar:FlxSprite;
@@ -34,7 +46,8 @@ class MainMenuState extends MusicBeatState
     var detailTitle:FlxText;
     var detailText:FlxText;
     var detailControls:FlxText;
-    var magenta:FlxSprite;
+    var bg:FlxBackdrop;
+    var magenta:FlxBackdrop;
     var camFollow:FlxObject;
     override function create()
     {
@@ -50,19 +63,20 @@ class MainMenuState extends MusicBeatState
         transOut = FlxTransitionableState.defaultTransOut;
         persistentUpdate = persistentDraw = true;
         backend.GameJoltAPI.init();
-        var bg:FlxSprite = new FlxSprite(-80).loadGraphic(Paths.image('menuBG'));
+        // Backdrops repeat sideways so the background can take off without showing its edges
+        bg = new FlxBackdrop(Paths.image('menuBG'), X);
         bg.antialiasing = ClientPrefs.data.antialiasing;
         bg.scrollFactor.set(1, 1);
-        bg.setGraphicSize(Std.int(bg.width * 1.175));
+        bg.scale.set(1.175, 1.175);
         bg.updateHitbox();
         bg.screenCenter();
         add(bg);
         camFollow = new FlxObject(FlxG.width / 2, FlxG.height / 2, 1, 1);
         add(camFollow);
-        magenta = new FlxSprite(-80).loadGraphic(Paths.image('menuDesat'));
+        magenta = new FlxBackdrop(Paths.image('menuDesat'), X);
         magenta.antialiasing = ClientPrefs.data.antialiasing;
         magenta.scrollFactor.set(1, 1);
-        magenta.setGraphicSize(Std.int(magenta.width * 1.175));
+        magenta.scale.set(1.175, 1.175);
         magenta.updateHitbox();
         magenta.screenCenter();
         magenta.visible = false;
@@ -76,15 +90,18 @@ class MainMenuState extends MusicBeatState
         sideBar.setPosition(0, -5);
         sideBar.scrollFactor.set();
         add(sideBar);
+        hudBits.push(sideBar);
 
         var heading:FlxText = new FlxText(48, 34, 400, 'IDIOTS GALORE', 28);
         heading.setFormat(Paths.font('vcr.ttf'), 28, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
         heading.scrollFactor.set();
         add(heading);
+        hudBits.push(heading);
         var subheading:FlxText = new FlxText(50, 72, 400, 'MAIN MENU  /  ' + idiotsVersion, 15);
         subheading.setFormat(Paths.font('vcr.ttf'), 15, 0xFFFFE97F, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
         subheading.scrollFactor.set();
         add(subheading);
+        hudBits.push(subheading);
 
         menuItems = new FlxTypedGroup<FlxSprite>();
         add(menuItems);
@@ -111,26 +128,32 @@ class MainMenuState extends MusicBeatState
         detailPanel.alpha = 0.78;
         detailPanel.scrollFactor.set();
         add(detailPanel);
+        hudBits.push(detailPanel);
         var panelAccent:FlxSprite = new FlxSprite(panelX, panelY).makeGraphic(6, 142, 0xFFFFD35C);
         panelAccent.scrollFactor.set();
         add(panelAccent);
+        hudBits.push(panelAccent);
         detailTitle = new FlxText(panelX + 22, panelY + 12, panelWidth - 44, '', 25);
         detailTitle.setFormat(Paths.font('vcr.ttf'), 25, 0xFFFFE97F, LEFT);
         detailTitle.scrollFactor.set();
         add(detailTitle);
+        hudBits.push(detailTitle);
         detailText = new FlxText(panelX + 22, panelY + 50, panelWidth - 44, '', 16);
         detailText.setFormat(Paths.font('vcr.ttf'), 16, FlxColor.WHITE, LEFT);
         detailText.scrollFactor.set();
         add(detailText);
+        hudBits.push(detailText);
         detailControls = new FlxText(panelX + 22, panelY + 110, panelWidth - 44, '', 12);
         detailControls.setFormat(Paths.font('vcr.ttf'), 12, 0xFFBBBBBB, LEFT);
         detailControls.scrollFactor.set();
         add(detailControls);
+        hudBits.push(detailControls);
 
         // BOTTOM DROPDOWN
         dropGroup = new FlxSpriteGroup();
         dropGroup.scrollFactor.set();
         add(dropGroup);
+        hudBits.push(dropGroup);
         dropBar = new FlxSprite().loadGraphic(Paths.image('idiotsmenu/dropdownalt'));
         dropBar.antialiasing = ClientPrefs.data.antialiasing;
         dropBar.scale.set(1.25, 1.25);
@@ -183,15 +206,18 @@ class MainMenuState extends MusicBeatState
         dropHint.setFormat(Paths.font('vcr.ttf'), 14, FlxColor.WHITE, RIGHT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
         dropHint.scrollFactor.set();
         add(dropHint);
+        hudBits.push(dropHint);
         var psychVer:FlxText = new FlxText(24, FlxG.height - 34, 0, "Psych Engine v" + psychEngineVersion, 12);
         psychVer.scrollFactor.set();
         psychVer.setFormat(Paths.font("vcr.ttf"), 12, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
         add(psychVer);
+        hudBits.push(psychVer);
         #if desktop
         var shortcuts:FlxText = new FlxText(24, FlxG.height - 59, 0, 'O / OST    G / GALLERY', 13);
         shortcuts.scrollFactor.set();
         shortcuts.setFormat(Paths.font('vcr.ttf'), 13, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
         add(shortcuts);
+        hudBits.push(shortcuts);
         #end
         changeItem();
         FlxG.mouse.visible = true;
@@ -220,6 +246,7 @@ class MainMenuState extends MusicBeatState
         camFollow.setPosition(
             FlxG.width / 2 + (FlxG.mouse.screenX - FlxG.width / 2) * 0.04,
             FlxG.height / 2 + (FlxG.mouse.screenY - FlxG.height / 2) * 0.04);
+        updateFlyingItem(elapsed);
         if (!selectedSomethin)
         {
             // Hover to select
@@ -336,29 +363,91 @@ class MainMenuState extends MusicBeatState
         selectedSomethin = true;
         if (ClientPrefs.data.flashing)
             FlxFlicker.flicker(magenta, 1.1, 0.15, false);
-        FlxFlicker.flicker(menuItems.members[curSelected], 1, 0.06, false, false, function(flick:FlxFlicker)
-        {
-            switch (optionShit[curSelected])
-            {
-                case 'story_mode':
-                    MusicBeatState.switchState(new SectionSelectState(false));
-                case 'freeplay':
-                    MusicBeatState.switchState(new SectionSelectState(true));
-                case 'credits':
-                    MusicBeatState.switchState(new CreditsState());
-            }
-        });
+
+        // Background takes off sideways and keeps accelerating until we leave
+        FlxTween.tween(bg.velocity, {x: BG_TAKEOFF_SPEED}, 1.4, {ease: FlxEase.quadIn});
+        FlxTween.tween(magenta.velocity, {x: BG_TAKEOFF_SPEED}, 1.4, {ease: FlxEase.quadIn});
+
+        // Everything else gets swept off screen
+        for (bit in hudBits)
+            FlxTween.tween(bit, {alpha: 0}, 0.4, {ease: FlxEase.quadOut});
+        FlxTween.tween(sideBar, {x: -sideBar.width}, 0.5, {ease: FlxEase.quadIn});
+        if (dropTween != null) dropTween.cancel();
+        FlxTween.tween(dropGroup, {y: FlxG.height + 20}, 0.4, {ease: FlxEase.quadIn});
         for (i in 0...menuItems.members.length)
         {
             if (i == curSelected)
                 continue;
-            FlxTween.tween(menuItems.members[i], {alpha: 0}, 0.4, {
-                ease: FlxEase.quadOut,
+            var other:FlxSprite = menuItems.members[i];
+            FlxTween.cancelTweensOf(other, ['x']);
+            FlxTween.tween(other, {alpha: 0, x: other.x - 220}, 0.4, {
+                ease: FlxEase.quadIn,
                 onComplete: function(twn:FlxTween)
                 {
-                    menuItems.members[i].kill();
+                    other.kill();
                 }
             });
+        }
+
+        // The chosen button flies to the middle, hovers there shaking, then flies away
+        var item:FlxSprite = menuItems.members[curSelected];
+        FlxTween.cancelTweensOf(item);
+        item.animation.play('selected', true);
+        item.centerOffsets();
+        item.alpha = 1;
+        flyingItem = item;
+        flyBaseX = (FlxG.width - item.width) * 0.5;
+        flyBaseY = (FlxG.height - item.height) * 0.5;
+        shakeTime = 0;
+        FlxTween.tween(item, {x: flyBaseX, y: flyBaseY}, 0.55, {
+            ease: FlxEase.quartOut,
+            onComplete: function(twn:FlxTween)
+            {
+                shaking = true;
+            }
+        });
+
+        new FlxTimer().start(1.15, function(tmr:FlxTimer)
+        {
+            shaking = false;
+            flyingAway = true;
+            item.setPosition(flyBaseX, flyBaseY);
+            // backIn pulls the button back a touch before it rockets off the right side
+            FlxTween.tween(item, {x: FlxG.width + item.width + 120}, 0.5, {
+                ease: FlxEase.backIn,
+                onComplete: function(twn:FlxTween)
+                {
+                    flyingAway = false;
+                    flyingItem = null;
+                    goToSelected();
+                }
+            });
+        });
+    }
+    function updateFlyingItem(elapsed:Float)
+    {
+        if (flyingItem == null) return;
+        if (shaking)
+        {
+            shakeTime += elapsed;
+            // Shake builds up the longer it hovers
+            var amount:Float = 1.5 + shakeTime * 5;
+            flyingItem.x = flyBaseX + FlxG.random.float(-amount, amount);
+            flyingItem.y = flyBaseY + FlxG.random.float(-amount, amount);
+        }
+        else if (flyingAway)
+            flyingItem.y = flyBaseY + FlxG.random.float(-2.5, 2.5);
+    }
+    function goToSelected()
+    {
+        switch (optionShit[curSelected])
+        {
+            case 'story_mode':
+                MusicBeatState.switchState(new SectionSelectState(false));
+            case 'freeplay':
+                MusicBeatState.switchState(new SectionSelectState(true));
+            case 'credits':
+                MusicBeatState.switchState(new CreditsState());
         }
     }
     function toggleDropdown()

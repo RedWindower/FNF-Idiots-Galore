@@ -1,42 +1,93 @@
 package;
 
 import flixel.FlxG;
+import flixel.util.FlxTimer;
 import flixel.addons.transition.FlxTransitionableState;
 import backend.MP4Handler;
-import states.TitleState;
+import states.CachingState;
+import sys.FileSystem;
 
 class Intro extends MusicBeatState
 {
+	var videoQueue:Array<String> = ["HaxeFlixel", "redintro", "hazeintro", "olympic"];
+	var currentIndex:Int = 0;
+
 	var video:MP4Handler;
-	var skippingVideo:Bool = false;
 	var loadingTime:Float = 0;
+	var transitioning:Bool = false;
 
 	override function create()
 	{
 		FlxTransitionableState.skipNextTransOut = true;
 		super.create();
 
+		playNextVideo();
+	}
+
+	function playNextVideo():Void
+	{
+		if (currentIndex >= videoQueue.length)
+		{
+			MusicBeatState.switchState(new CachingState());
+			return;
+		}
+
+		var videoName:String = videoQueue[currentIndex];
+		var videoPath:String = Paths.video(videoName);
+
+		if (videoPath == null || !FileSystem.exists(videoPath))
+		{
+			trace('Skipping missing intro video: ' + videoName);
+			currentIndex++;
+			playNextVideo();
+			return;
+		}
+
+		loadingTime = 0;
+		transitioning = false;
+
 		video = new MP4Handler();
-		video.playMP4(Paths.video("homer"), new TitleState());
+		video.onFinish = function()
+		{
+			advanceQueue();
+		};
+		video.playMP4(videoPath, null);
+	}
+
+	function advanceQueue():Void
+	{
+		if (transitioning) return;
+		transitioning = true;
+		currentIndex++;
+
+		// Small delay lets libVLC finish disposing before opening the next video
+		new FlxTimer().start(0.15, function(_)
+		{
+			playNextVideo();
+		});
 	}
 
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
 
-		if (!skippingVideo && FlxG.keys.justPressed.ENTER)
+		if (transitioning || video == null) return;
+
+		if (video.ready)
 		{
-			skippingVideo = true;
-			if (video != null) video.skipVideo();
+			if (FlxG.keys.justPressed.ENTER)
+			{
+				video.skipVideo();
+			}
 		}
-		else if (!skippingVideo && video != null && !video.ready)
+		else
 		{
 			loadingTime += elapsed;
-			if (loadingTime >= 15)
+			if (loadingTime >= 5 || FlxG.keys.justPressed.ENTER)
 			{
-				trace('Intro video did not start; continuing to the title screen.');
-				skippingVideo = true;
-				video.skipVideo();
+				trace('Video timed out or skipped before ready: ' + videoQueue[currentIndex]);
+				video.dispose();
+				advanceQueue();
 			}
 		}
 	}

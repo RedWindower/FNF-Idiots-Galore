@@ -45,6 +45,12 @@ class GraphicsSettingsSubState extends BaseOptionsMenu
 			'bool');
 		addOption(option);
 
+		var option:Option = new Option('Image Caching',
+			"If checked, caches every character sprite sheet while the game boots.\nLonger startup, but way less lag spikes in-game. Takes effect on next launch.",
+			'cacheImages',
+			'bool');
+		addOption(option);
+
 		#if !html5 //Apparently other framerates isn't correctly supported on Browser? Probably it has some V-Sync shit enabled by default, idk
 		var option:Option = new Option('Framerate',
 			"Pretty self explanatory, isn't it?",

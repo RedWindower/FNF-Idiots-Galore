@@ -261,24 +261,16 @@ class PlayState extends MusicBeatState
 	private var keysArray:Array<String>;
 	public var songName:String;
 
-	// Character popup windows (ported from VS Dave's Exploitation "expunged.dat" window).
-	// The opponent floats on the left of the screen, the player (with his strums & notes) on the right.
 	var opponentPopup:PopupWindow;
-	var playerPopup:PopupWindow;
 	var popupWindowMode:Bool = false;
 	var popupWindowsSettled:Bool = false;
 	var popupWindowTime:Float = 0;
 	var opponentPopupCenter:FlxPoint = FlxPoint.get();
-	var playerPopupCenter:FlxPoint = FlxPoint.get();
 	var opponentCharCameras:Array<FlxCamera>;
-	var playerCharCameras:Array<FlxCamera>;
-	var playerNoteCameras:Array<FlxCamera>;
 	var mainWindowProperties:Array<Dynamic> = [];
 	var mainWindowSteadyX:Float = 0;
 	static inline var POPUP_WINDOW_HEIGHT:Int = 800;
 	static inline var POPUP_CHAR_WIDTH:Int = 800;
-	static inline var POPUP_PLAYER_CHAR_WIDTH:Int = 480;
-	static inline var POPUP_NOTE_PADDING:Int = 40;
 	static inline var POPUP_SCREEN_MARGIN:Int = -20;
 
 	// Callbacks for stages
@@ -3379,86 +3371,66 @@ class PlayState extends MusicBeatState
 		super.destroy();
 	}
 
-	// Character popup windows, ported from VS Dave's Exploitation (expunged.dat) window.
-	// The game window gets centered at 1280x720, the opponent is drawn into a borderless,
-	// transparent, always-on-top window floating on the left of the screen and the player
-	// (plus his strums, notes and splashes) into one floating on the right.
+	// Character popup window: opponent only.
+	// Boyfriend, notes, and strums remain in the main game window.
 	#if windows
 	function openPopupWindows()
 	{
-		if (popupWindowMode || dad == null || boyfriend == null)
+		if (popupWindowMode || dad == null)
 			return;
 
 		var mainWindow = Application.current.window;
 		mainWindowProperties = [
-			mainWindow.x, mainWindow.y, mainWindow.width, mainWindow.height,
-			FlxG.fullscreen, FlxG.mouse.useSystemCursor, FlxG.autoPause
+			mainWindow.x,
+			mainWindow.y,
+			mainWindow.width,
+			mainWindow.height,
+			FlxG.fullscreen,
+			FlxG.mouse.useSystemCursor,
+			FlxG.autoPause
 		];
+
 		if (FlxG.fullscreen)
 			FlxG.fullscreen = false;
-		// the new windows briefly take focus; never let that pause the song
+
+		// Opening another window must not pause the song.
 		FlxG.autoPause = false;
 		FlxG.mouse.useSystemCursor = true;
 
 		var screenwidth = mainWindow.display.bounds.width;
 		var screenheight = mainWindow.display.bounds.height;
 
-		// center
+		// Center the main game window.
 		mainWindowSteadyX = (screenwidth / 2) - (1280 / 2);
 		mainWindow.x = Std.int(mainWindowSteadyX);
 		mainWindow.y = Std.int((screenheight / 2) - (720 / 2));
 		mainWindow.width = 1280;
 		mainWindow.height = 720;
 
-		var sharedGraphic:Bool = (!dad.isAnimateAtlas && !boyfriend.isAnimateAtlas && dad.graphic == boyfriend.graphic);
-		var opponentTitle:String = dad.curCharacter + '.dat';
-		var playerTitle:String = boyfriend.curCharacter + '.dat';
-		if (playerTitle == opponentTitle)
-			playerTitle = boyfriend.curCharacter + '-2.dat';
+		// If both characters share a graphic, do not make the popup camera
+		// exclusive or the boyfriend could disappear from the main window.
+		var sharedGraphic:Bool = (!dad.isAnimateAtlas && boyfriend != null && !boyfriend.isAnimateAtlas && dad.graphic == boyfriend.graphic);
 
-		// opponent window: just the character
+		var opponentTitle:String = dad.curCharacter + '.dat';
 		opponentPopup = createPopupWindow(opponentTitle, POPUP_CHAR_WIDTH, POPUP_WINDOW_HEIGHT);
 		opponentCharCameras = [addCharacterCamera(opponentPopup, dad, 0, POPUP_CHAR_WIDTH, POPUP_WINDOW_HEIGHT, !sharedGraphic)];
 
-		// player window: character on the left, his strumline on the right
-		var strumLeft:Float = Math.POSITIVE_INFINITY;
-		var strumRight:Float = Math.NEGATIVE_INFINITY;
-		for (strum in playerStrums.members)
-		{
-			if (strum == null) continue;
-			strumLeft = Math.min(strumLeft, strum.x);
-			strumRight = Math.max(strumRight, strum.x + strum.width);
-		}
-		if (!Math.isFinite(strumLeft) || !Math.isFinite(strumRight))
-		{
-			strumLeft = STRUM_X + (FlxG.width / 2);
-			strumRight = strumLeft + Note.swagWidth * 4;
-		}
-		var strumSpan:Int = Math.ceil(strumRight - strumLeft);
-		var notesScreenX:Int = POPUP_PLAYER_CHAR_WIDTH + POPUP_NOTE_PADDING;
-		var playerWindowWidth:Int = notesScreenX + strumSpan + POPUP_NOTE_PADDING;
-
-		playerPopup = createPopupWindow(playerTitle, playerWindowWidth, POPUP_WINDOW_HEIGHT);
-		playerCharCameras = [addCharacterCamera(playerPopup, boyfriend, 0, POPUP_PLAYER_CHAR_WIDTH, POPUP_WINDOW_HEIGHT, !sharedGraphic)];
-		playerNoteCameras = [addPlayerNotesCamera(playerPopup, strumLeft, strumRight, notesScreenX)];
-
-		// hide everything in the main window that now lives in the popups
+		// Only route the opponent into the popup. The player and all notes
+		// continue using their normal main-window cameras.
 		assignPopupCameras();
 
-		// both start behind the game window and spring out to the sides of the screen
 		opponentPopup.pos.set(mainWindow.x, mainWindow.y);
-		playerPopup.pos.set(mainWindow.x + 1280 - playerWindowWidth, mainWindow.y);
 		popupWindowsSettled = false;
 		popupWindowTime = 0;
 
-		FlxTween.tween(playerPopup.pos, {x: screenwidth - playerWindowWidth - POPUP_SCREEN_MARGIN}, 2, {ease: FlxEase.elasticOut});
 		FlxTween.tween(opponentPopup.pos, {x: POPUP_SCREEN_MARGIN}, 2, {
 			ease: FlxEase.elasticOut,
 			onComplete: function(tween:FlxTween)
 			{
-				if (!popupWindowMode) return;
+				if (!popupWindowMode || opponentPopup == null)
+					return;
+
 				opponentPopupCenter.set(opponentPopup.pos.x, opponentPopup.pos.y);
-				playerPopupCenter.set(playerPopup.pos.x, playerPopup.pos.y);
 				popupWindowsSettled = true;
 			}
 		});
@@ -3466,13 +3438,18 @@ class PlayState extends MusicBeatState
 		mainWindow.onClose.add(onMainWindowClose, false, 100);
 		FlxG.signals.preStateSwitch.add(onPreStateSwitchPopups);
 
-		mainWindow.focus();
 		popupWindowMode = true;
+		mainWindow.focus();
 	}
 
 	function createPopupWindow(title:String, width:Int, height:Int):PopupWindow
 	{
 		var popup:PopupWindow = new PopupWindow(title, width, height);
+		// Use Lime's runtime setter when the installed Lime version exposes it.
+		// Reflection avoids referencing an API that older OpenFL Window typings lack.
+		var setAlwaysOnTop:Dynamic = Reflect.field(popup.window, "setAlwaysOnTop");
+		if (setAlwaysOnTop != null)
+			Reflect.callMethod(popup.window, setAlwaysOnTop, [true]);
 		popup.window.stage.addEventListener(KeyboardEvent.KEY_DOWN, onKeyPress);
 		popup.window.stage.addEventListener(KeyboardEvent.KEY_UP, onKeyRelease);
 		popup.onClosed = function() closePopupWindows(false);
@@ -3490,7 +3467,7 @@ class PlayState extends MusicBeatState
 		var cam:PopupWindowCamera = new PopupWindowCamera(areaX, 0, Math.ceil(areaW / zoom), Math.ceil(areaH / zoom), zoom);
 		popup.addCamera(cam);
 
-		// scroll is still (0, 0) here, so these bounds are in world space
+		// Center the character inside the popup camera.
 		var bounds:FlxRect = char.getScreenBounds(FlxRect.get(), cam);
 		cam.scroll.set(bounds.x + (bounds.width / 2) - (cam.width / 2), bounds.y + (bounds.height / 2) - (cam.height / 2));
 		bounds.put();
@@ -3500,62 +3477,27 @@ class PlayState extends MusicBeatState
 		return cam;
 	}
 
-	function addPlayerNotesCamera(popup:PopupWindow, strumLeft:Float, strumRight:Float, screenX:Int):PopupWindowCamera
-	{
-		var cam:PopupWindowCamera = new PopupWindowCamera(screenX - strumLeft, (POPUP_WINDOW_HEIGHT - FlxG.height) / 2,
-			Math.ceil(strumRight + POPUP_NOTE_PADDING), FlxG.height, 1);
-		return popup.addCamera(cam);
-	}
-
 	function assignPopupCameras()
 	{
 		if (opponentCharCameras != null && dad != null && dad.cameras != opponentCharCameras)
 			dad.cameras = opponentCharCameras;
-
-		if (playerCharCameras != null && boyfriend != null && boyfriend.cameras != playerCharCameras)
-			boyfriend.cameras = playerCharCameras;
-
-		if (playerNoteCameras != null)
-		{
-			for (note in notes.members)
-				if (note != null && note.mustPress && note.cameras != playerNoteCameras)
-					note.cameras = playerNoteCameras;
-			for (strum in playerStrums.members)
-				if (strum != null && strum.cameras != playerNoteCameras)
-					strum.cameras = playerNoteCameras;
-			if (grpNoteSplashes.cameras != playerNoteCameras)
-				grpNoteSplashes.cameras = playerNoteCameras;
-		}
 	}
 
 	function resetPopupCameras()
 	{
-		if (dad != null && dad.cameras == opponentCharCameras)
+		if (dad != null && opponentCharCameras != null && dad.cameras == opponentCharCameras)
 			dad.cameras = null;
-		if (boyfriend != null && boyfriend.cameras == playerCharCameras)
-			boyfriend.cameras = null;
-
-		if (notes != null)
-			for (note in notes.members)
-				if (note != null && note.cameras == playerNoteCameras)
-					note.cameras = null;
-		if (playerStrums != null)
-			for (strum in playerStrums.members)
-				if (strum != null && strum.cameras == playerNoteCameras)
-					strum.cameras = null;
-		if (grpNoteSplashes != null && grpNoteSplashes.cameras == playerNoteCameras)
-			grpNoteSplashes.cameras = null;
 	}
 
 	function onMainWindowClose():Void
 	{
-		if (opponentPopup != null) opponentPopup.close();
-		if (playerPopup != null) playerPopup.close();
+		if (opponentPopup != null)
+			opponentPopup.close();
 	}
 
 	function onPreStateSwitchPopups():Void
 	{
-		// put everything back before the old state gets destroyed
+		// Restore the main window before the old state is destroyed.
 		closePopupWindows(true);
 	}
 	#end
@@ -3566,38 +3508,15 @@ class PlayState extends MusicBeatState
 		if (!popupWindowMode)
 			return;
 
-		// notes spawn every frame and Change Character events swap the characters,
-		// so keep re-routing them into the popups
+		// Re-route only when the opponent character actually changes.
+		// Avoid moving/resizing native OS windows every frame; that is expensive
+		// and can cause significant stuttering on Windows.
 		assignPopupCameras();
 
-		var mainWindow = Application.current.window;
-		if (popupWindowsSettled)
-		{
-			popupWindowTime += elapsed * 9;
-
-			var screenwidth = mainWindow.display.bounds.width;
-			var screenheight = mainWindow.display.bounds.height;
-
-			var toy = ((-Math.sin((popupWindowTime / 9.5) * 2) * 30 * 5.1) / 1080) * screenheight;
-			var tox = ((-Math.cos((popupWindowTime / 9.5)) * 100) / 1980) * screenwidth;
-
-			if (opponentPopup != null)
-				opponentPopup.pos.set(opponentPopupCenter.x + tox, opponentPopupCenter.y + toy);
-			if (playerPopup != null) // mirrored
-				playerPopup.pos.set(playerPopupCenter.x - tox, playerPopupCenter.y + toy);
-
-			// keep the main window bobbing around the center of the screen
-			mainWindow.y = Math.round(((screenheight / 2) - (720 / 2)) + (Math.sin((popupWindowTime / 30)) * 80));
-			mainWindow.x = Std.int(mainWindowSteadyX);
-			if (mainWindow.width != 1280 || mainWindow.height != 720)
-			{
-				mainWindow.width = 1280;
-				mainWindow.height = 720;
-			}
-		}
-
-		if (opponentPopup != null) opponentPopup.update();
-		if (playerPopup != null) playerPopup.update();
+		// PopupWindow handles its own rendering/update. Keep this call, but do
+		// not animate the native window position continuously.
+		if (opponentPopup != null)
+			opponentPopup.update();
 		#end
 	}
 
@@ -3606,6 +3525,7 @@ class PlayState extends MusicBeatState
 		#if windows
 		if (!popupWindowMode)
 			return;
+
 		popupWindowMode = false;
 		popupWindowsSettled = false;
 
@@ -3613,21 +3533,16 @@ class PlayState extends MusicBeatState
 		mainWindow.onClose.remove(onMainWindowClose);
 		FlxG.signals.preStateSwitch.remove(onPreStateSwitchPopups);
 
-		// sprites must stop pointing at the cameras before those get destroyed
+		// Stop the opponent sprite from referencing the popup camera.
 		resetPopupCameras();
+
 		if (opponentPopup != null)
 		{
 			opponentPopup.close();
 			opponentPopup = null;
 		}
-		if (playerPopup != null)
-		{
-			playerPopup.close();
-			playerPopup = null;
-		}
+
 		opponentCharCameras = null;
-		playerCharCameras = null;
-		playerNoteCameras = null;
 
 		if (mainWindowProperties.length >= 7)
 		{
@@ -3648,6 +3563,7 @@ class PlayState extends MusicBeatState
 			{
 				FlxTween.tween(mainWindow, {x: mainWindowProperties[0], y: mainWindowProperties[1], width: mainWindowProperties[2], height: mainWindowProperties[3]}, 1, {ease: FlxEase.circInOut});
 			}
+
 			mainWindowProperties = [];
 		}
 		#end

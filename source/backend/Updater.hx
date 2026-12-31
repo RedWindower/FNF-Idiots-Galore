@@ -277,7 +277,7 @@ class Updater
         var batPath = Path.join([baseDir, 'update.bat']);
 
         var bat = '@echo off\r\n'
-            + 'title FNF Idiots Galore Updater\r\n'
+            + 'title cool installer\r\n'
             + 'cd /d "%~dp0"\r\n'
             + 'echo Updating FNF Idiots Galore...\r\n'
             + ':WAIT\r\n'

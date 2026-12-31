@@ -8,6 +8,8 @@ import backend.Section;
 import backend.Rating;
 import backend.ReplayData;
 import backend.MP4Handler;
+import backend.PopupWindow;
+import backend.Multiplayer;
 import cutscenes.CutsceneData;
 import cutscenes.ScriptedCutscene;
 import states.CutsceneState;
@@ -21,7 +23,9 @@ import flixel.util.FlxStringUtil;
 import flixel.util.FlxSave;
 import flixel.input.keyboard.FlxKey;
 import flixel.animation.FlxAnimationController;
+import flixel.math.FlxRect;
 import lime.utils.Assets;
+import lime.app.Application;
 import openfl.utils.Assets as OpenFlAssets;
 import openfl.events.KeyboardEvent;
 import haxe.Json;
@@ -37,6 +41,7 @@ import states.editors.CharacterEditorState;
 import substates.PauseSubState;
 import substates.GameOverSubstate;
 import substates.ResultsSubstate;
+import substates.MultiplayerResultsSubstate;
 
 #if !flash
 import flixel.addons.display.FlxRuntimeShader;
@@ -65,22 +70,6 @@ import psychlua.HScript;
 import tea.SScript;
 #end
 
-/**
- * This is where all the Gameplay stuff happens and is managed
- *
- * here's some useful tips if you are making a mod in source:
- *
- * If you want to add your stage to the game, copy states/stages/Template.hx,
- * and put your stage code there, then, on PlayState, search for
- * "switch (curStage)", and add your stage to that list.
- *
- * If you want to code Events, you can either code it on a Stage file or on PlayState, if you're doing the latter, search for:
- *
- * "function eventPushed" - Only called *one time* when the game loads, use it for precaching events that use the same assets, no matter the values
- * "function eventPushedUnique" - Called one time per event, use it for precaching events that uses different assets based on its values
- * "function eventEarlyTrigger" - Used for making your event start a few MILLISECONDS earlier
- * "function triggerEvent" - Called when the song hits your event's timestamp, this is probably what you were looking for
-**/
 class PlayState extends MusicBeatState
 {
 	public static var STRUM_X = 42;
@@ -272,6 +261,26 @@ class PlayState extends MusicBeatState
 	private var keysArray:Array<String>;
 	public var songName:String;
 
+	// Character popup windows (ported from VS Dave's Exploitation "expunged.dat" window).
+	// The opponent floats on the left of the screen, the player (with his strums & notes) on the right.
+	var opponentPopup:PopupWindow;
+	var playerPopup:PopupWindow;
+	var popupWindowMode:Bool = false;
+	var popupWindowsSettled:Bool = false;
+	var popupWindowTime:Float = 0;
+	var opponentPopupCenter:FlxPoint = FlxPoint.get();
+	var playerPopupCenter:FlxPoint = FlxPoint.get();
+	var opponentCharCameras:Array<FlxCamera>;
+	var playerCharCameras:Array<FlxCamera>;
+	var playerNoteCameras:Array<FlxCamera>;
+	var mainWindowProperties:Array<Dynamic> = [];
+	var mainWindowSteadyX:Float = 0;
+	static inline var POPUP_WINDOW_HEIGHT:Int = 800;
+	static inline var POPUP_CHAR_WIDTH:Int = 800;
+	static inline var POPUP_PLAYER_CHAR_WIDTH:Int = 480;
+	static inline var POPUP_NOTE_PADDING:Int = 40;
+	static inline var POPUP_SCREEN_MARGIN:Int = -20;
+
 	// Callbacks for stages
 	public var startCallback:Void->Void = null;
 	public var endCallback:Void->Void = null;
@@ -303,10 +312,20 @@ class PlayState extends MusicBeatState
 		instakillOnMiss = ClientPrefs.getGameplaySetting('instakill');
 		practiceMode = ClientPrefs.getGameplaySetting('practice');
 		cpuControlled = ClientPrefs.getGameplaySetting('botplay');
-		if (ReplayData.isPlaying)
+		if (ReplayData.isPlaying || Multiplayer.inGameplay)
+		{
 			cpuControlled = false;
+			if (Multiplayer.inGameplay)
+			{
+				practiceMode = false;
+				instakillOnMiss = false;
+				playbackRate = 1;
+				healthGain = 1;
+				healthLoss = 1;
+			}
+		}
 		guitarHeroSustains = ClientPrefs.data.guitarHeroSustains;
-		if (!ReplayData.isPlaying && !chartingMode)
+		if (!ReplayData.isPlaying && !chartingMode && !Multiplayer.inGameplay)
 			ReplayData.beginRecording();
 
 		// var gameCam:FlxCamera = FlxG.camera;
@@ -629,6 +648,12 @@ class PlayState extends MusicBeatState
 		#end
 
 		setupDataCutscene();
+
+		if (Multiplayer.inGameplay)
+		{
+			setupMultiplayer();
+			startCallback = mpWaitForReady;
+		}
 
 		startCallback();
 		RecalculateRating();
@@ -1116,11 +1141,11 @@ class PlayState extends MusicBeatState
 				}
 
 				notes.forEachAlive(function(note:Note) {
-					if(ClientPrefs.data.opponentStrums || note.mustPress)
+					if(Multiplayer.inGameplay || ClientPrefs.data.opponentStrums || note.mustPress)
 					{
 						note.copyAlpha = false;
 						note.alpha = note.multAlpha;
-						if(ClientPrefs.data.middleScroll && !note.mustPress)
+						if(!Multiplayer.inGameplay && ClientPrefs.data.middleScroll && !note.mustPress)
 							note.alpha *= 0.35;
 					}
 				});
@@ -1224,6 +1249,32 @@ class PlayState extends MusicBeatState
 		var tempScore:String = 'Score: ${songScore}'
 		+ (!instakillOnMiss ? ' | Misses: ${songMisses}' : "")
 		+ ' | Rating: ${str}';
+		if (Multiplayer.inGameplay)
+		{
+			var localAcc:Float = totalPlayed != 0 ? CoolUtil.floorDecimal(ratingPercent * 100, 2) : 0;
+			Multiplayer.localStats.score = songScore;
+			Multiplayer.localStats.misses = songMisses;
+			Multiplayer.localStats.hits = songHits;
+			Multiplayer.localStats.combo = combo;
+			Multiplayer.localStats.accuracy = localAcc;
+			Multiplayer.localStats.fc = ratingFC;
+
+			var r = Multiplayer.remoteStats;
+			var rAcc:Float = CoolUtil.floorDecimal(r.accuracy, 2);
+			var bfStr:String;
+			var oppStr:String;
+			if (Multiplayer.localIsBF)
+			{
+				oppStr = '${Multiplayer.remoteName}: ${r.score} | ${r.misses}m | ${rAcc}%';
+				bfStr = 'YOU (${Multiplayer.localName}): ${songScore} | ${songMisses}m | ${localAcc}%';
+			}
+			else
+			{
+				oppStr = 'YOU (${Multiplayer.localName}): ${songScore} | ${songMisses}m | ${localAcc}%';
+				bfStr = '${Multiplayer.remoteName}: ${r.score} | ${r.misses}m | ${rAcc}%';
+			}
+			tempScore = '$oppStr   VS   $bfStr';
+		}
 		// "tempScore" variable is used to prevent another memory leak, just in case
 		// "\n" here prevents the text from being cut off by beat zooms
 		scoreTxt.text = '${tempScore}\n';
@@ -1484,7 +1535,7 @@ class PlayState extends MusicBeatState
 						}
 
 						if (sustainNote.mustPress) sustainNote.x += FlxG.width / 2; // general offset
-						else if(ClientPrefs.data.middleScroll)
+						else if(!Multiplayer.inGameplay && ClientPrefs.data.middleScroll)
 						{
 							sustainNote.x += 310;
 							if(daNoteData > 1) //Up and Right
@@ -1497,7 +1548,7 @@ class PlayState extends MusicBeatState
 				{
 					swagNote.x += FlxG.width / 2; // general offset
 				}
-				else if(ClientPrefs.data.middleScroll)
+				else if(!Multiplayer.inGameplay && ClientPrefs.data.middleScroll)
 				{
 					swagNote.x += 310;
 					if(daNoteData > 1) //Up and Right
@@ -1587,13 +1638,19 @@ class PlayState extends MusicBeatState
 	public var skipArrowStartTween:Bool = false; //for lua
 	private function generateStaticArrows(player:Int):Void
 	{
-		var strumLineX:Float = ClientPrefs.data.middleScroll ? STRUM_X_MIDDLESCROLL : STRUM_X;
+		var useMiddle:Bool = ClientPrefs.data.middleScroll && !Multiplayer.inGameplay;
+		var strumLineX:Float = useMiddle ? STRUM_X_MIDDLESCROLL : STRUM_X;
 		var strumLineY:Float = ClientPrefs.data.downScroll ? (FlxG.height - 150) : 50;
 		for (i in 0...4)
 		{
 			// FlxG.log.add(i);
 			var targetAlpha:Float = 1;
-			if (player < 1)
+			if (Multiplayer.inGameplay)
+			{
+				var isLocalLane:Bool = (player == 1) == Multiplayer.localIsBF;
+				targetAlpha = isLocalLane ? 1 : 0.85;
+			}
+			else if (player < 1)
 			{
 				if(!ClientPrefs.data.opponentStrums) targetAlpha = 0;
 				else if(ClientPrefs.data.middleScroll) targetAlpha = 0.35;
@@ -1614,7 +1671,7 @@ class PlayState extends MusicBeatState
 				playerStrums.add(babyArrow);
 			else
 			{
-				if(ClientPrefs.data.middleScroll)
+				if(useMiddle)
 				{
 					babyArrow.x += 310;
 					if(i > 1) { //Up and Right
@@ -1730,6 +1787,24 @@ class PlayState extends MusicBeatState
 
 	override public function update(elapsed:Float)
 	{
+		if (Multiplayer.inGameplay)
+		{
+			Multiplayer.poll(elapsed);
+			if (mpStatusTxt != null)
+			{
+				var role:String = Multiplayer.localIsBF ? 'BF' : 'OPP';
+				mpStatusTxt.text = '1v1 [$role]  ${Multiplayer.pingMs}ms';
+			}
+			if (Multiplayer.isHosting && startedCountdown && !paused && !endingSong && FlxG.sound.music != null && FlxG.sound.music.playing)
+			{
+				mpSyncTimer += elapsed;
+				if (mpSyncTimer >= 2.0)
+				{
+					mpSyncTimer = 0;
+					Multiplayer.send('mp_time', {t: FlxG.sound.music.time});
+				}
+			}
+		}
 		if(!inCutscene && !paused && !freezeCamera) {
 			FlxG.camera.followLerp = 2.4 * cameraSpeed * playbackRate;
 			if(!startingSong && !endingSong && boyfriend.getAnimationName().startsWith('idle')) {
@@ -1745,6 +1820,8 @@ class PlayState extends MusicBeatState
 		callOnScripts('onUpdate', [elapsed]);
 
 		super.update(elapsed);
+
+		updatePopupWindows(elapsed);
 
 		setOnScripts('curDecStep', curDecStep);
 		setOnScripts('curDecBeat', curDecBeat);
@@ -1870,12 +1947,12 @@ class PlayState extends MusicBeatState
 							var strum:StrumNote = strumGroup.members[daNote.noteData];
 							daNote.followStrumNote(strum, fakeCrochet, songSpeed / playbackRate);
 
-							if(daNote.mustPress)
+							if(isLocalNote(daNote))
 							{
 								if(cpuControlled && !daNote.blockHit && daNote.canBeHit && (daNote.isSustainNote || daNote.strumTime <= Conductor.songPosition))
 									goodNoteHit(daNote);
 							}
-							else if (daNote.wasGoodHit && !daNote.hitByOpponent && !daNote.ignoreNote)
+							else if (!Multiplayer.inGameplay && daNote.wasGoodHit && !daNote.hitByOpponent && !daNote.ignoreNote)
 								opponentNoteHit(daNote);
 
 							if(daNote.isSustainNote && strum.sustainReduce) daNote.clipToStrumNote(strum);
@@ -1883,7 +1960,7 @@ class PlayState extends MusicBeatState
 							// Kill extremely late notes and cause misses
 							if (Conductor.songPosition - daNote.strumTime > noteKillOffset)
 							{
-								if (daNote.mustPress && !cpuControlled && !daNote.ignoreNote && !endingSong && (daNote.tooLate || !daNote.wasGoodHit))
+								if (isLocalNote(daNote) && !cpuControlled && !daNote.ignoreNote && !endingSong && (daNote.tooLate || !daNote.wasGoodHit))
 									noteMiss(daNote);
 
 								daNote.active = daNote.visible = false;
@@ -1975,13 +2052,16 @@ class PlayState extends MusicBeatState
 		}
 		if(!cpuControlled)
 		{
-			for (note in playerStrums)
+			for (note in localStrums())
 				if(note.animation.curAnim != null && note.animation.curAnim.name != 'static')
 				{
 					note.playAnim('static');
 					note.resetAnim = 0;
 				}
 		}
+		if (Multiplayer.inGameplay && !mpRemotePausing)
+			Multiplayer.send('mp_pause');
+		mpRemotePausing = false;
 		openSubState(new PauseSubState());
 
 		#if DISCORD_ALLOWED
@@ -2019,10 +2099,12 @@ class PlayState extends MusicBeatState
 
 	public var isDead:Bool = false; //Don't mess with this on Lua!!!
 	function doDeathCheck(?skipHealthCheck:Bool = false) {
+		if (Multiplayer.inGameplay) return false;
 		if (((skipHealthCheck && instakillOnMiss) || health <= 0) && !practiceMode && !isDead)
 		{
 			var ret:Dynamic = callOnScripts('onGameOver', null, true);
 			if(ret != LuaUtils.Function_Stop) {
+				closePopupWindows(true);
 				FlxG.animationTimeScale = 1;
 				boyfriend.stunned = true;
 				deathCounter++;
@@ -2426,6 +2508,8 @@ class PlayState extends MusicBeatState
 		inCutscene = false;
 		updateTime = false;
 
+		closePopupWindows(true);
+
 		deathCounter = 0;
 		seenCutscene = false;
 
@@ -2438,6 +2522,29 @@ class PlayState extends MusicBeatState
 		var ret:Dynamic = callOnScripts('onEndSong', null, true);
 		if(ret != LuaUtils.Function_Stop && !transitioning)
 		{
+			if (Multiplayer.inGameplay)
+			{
+				var acc:Float = totalPlayed != 0 ? CoolUtil.floorDecimal(ratingPercent * 100, 2) : 0;
+				Multiplayer.localStats.score = songScore;
+				Multiplayer.localStats.misses = songMisses;
+				Multiplayer.localStats.hits = songHits;
+				Multiplayer.localStats.combo = combo;
+				Multiplayer.localStats.accuracy = acc;
+				Multiplayer.localStats.fc = ratingFC;
+				Multiplayer.localStats.finished = true;
+				Multiplayer.send('mp_end', {
+					score: songScore,
+					misses: songMisses,
+					hits: songHits,
+					acc: acc,
+					fc: ratingFC
+				});
+				playbackRate = 1;
+				changedDifficulty = false;
+				transitioning = true;
+				openSubState(new MultiplayerResultsSubstate());
+				return true;
+			}
 			if (!ReplayData.isPlaying)
 			{
 				#if !switch
@@ -2738,11 +2845,12 @@ class PlayState extends MusicBeatState
 
 	private function keyPressed(key:Int)
 	{
-		if(cpuControlled || paused || inCutscene || key < 0 || key >= playerStrums.length || !generatedMusic || endingSong || boyfriend.stunned) return;
+		if(cpuControlled || paused || inCutscene || key < 0 || key >= localStrums().length || !generatedMusic || endingSong || localChar().stunned) return;
 
 		var ret:Dynamic = callOnScripts('onKeyPressPre', [key]);
 		if(ret == LuaUtils.Function_Stop) return;
-		ReplayData.recordInput(key, true, Conductor.songPosition);
+		if (!Multiplayer.inGameplay) ReplayData.recordInput(key, true, Conductor.songPosition);
+		else Multiplayer.send('mp_key', {lane: key, down: true});
 
 		// more accurate hit time for the ratings?
 		var lastTime:Float = Conductor.songPosition;
@@ -2750,7 +2858,7 @@ class PlayState extends MusicBeatState
 
 		// obtain notes that the player can hit
 		var plrInputNotes:Array<Note> = notes.members.filter(function(n:Note):Bool {
-			var canHit:Bool = !strumsBlocked[n.noteData] && n.canBeHit && n.mustPress && !n.tooLate && !n.wasGoodHit && !n.blockHit;
+			var canHit:Bool = !strumsBlocked[n.noteData] && n.canBeHit && isLocalNote(n) && !n.tooLate && !n.wasGoodHit && !n.blockHit;
 			return n != null && canHit && !n.isSustainNote && n.noteData == key;
 		});
 		plrInputNotes.sort(sortHitNotes);
@@ -2789,7 +2897,7 @@ class PlayState extends MusicBeatState
 		//more accurate hit time for the ratings? part 2 (Now that the calculations are done, go back to the time it was before for not causing a note stutter)
 		Conductor.songPosition = lastTime;
 
-		var spr:StrumNote = playerStrums.members[key];
+		var spr:StrumNote = localStrums().members[key];
 		if(strumsBlocked[key] != true && spr != null && spr.animation.curAnim.name != 'confirm')
 		{
 			spr.playAnim('pressed');
@@ -2820,13 +2928,14 @@ class PlayState extends MusicBeatState
 
 	private function keyReleased(key:Int)
 	{
-		if(cpuControlled || !startedCountdown || paused || key < 0 || key >= playerStrums.length) return;
+		if(cpuControlled || !startedCountdown || paused || key < 0 || key >= localStrums().length) return;
 
 		var ret:Dynamic = callOnScripts('onKeyReleasePre', [key]);
 		if(ret == LuaUtils.Function_Stop) return;
-		ReplayData.recordInput(key, false, Conductor.songPosition);
+		if (!Multiplayer.inGameplay) ReplayData.recordInput(key, false, Conductor.songPosition);
+		else Multiplayer.send('mp_key', {lane: key, down: false});
 
-		var spr:StrumNote = playerStrums.members[key];
+		var spr:StrumNote = localStrums().members[key];
 		if(spr != null)
 		{
 			spr.playAnim('static');
@@ -2876,12 +2985,12 @@ class PlayState extends MusicBeatState
 				if(pressArray[i] && strumsBlocked[i] != true)
 					keyPressed(i);
 
-		if (startedCountdown && !inCutscene && !boyfriend.stunned && generatedMusic)
+		if (startedCountdown && !inCutscene && !localChar().stunned && generatedMusic)
 		{
 			if (notes.length > 0) {
 				for (n in notes) { // I can't do a filter here, that's kinda awesome
 					var canHit:Bool = (n != null && !strumsBlocked[n.noteData] && n.canBeHit
-						&& n.mustPress && !n.tooLate && !n.wasGoodHit && !n.blockHit);
+						&& isLocalNote(n) && !n.tooLate && !n.wasGoodHit && !n.blockHit);
 
 					if (guitarHeroSustains)
 						canHit = canHit && n.parent != null && n.parent.wasGoodHit;
@@ -2932,7 +3041,7 @@ class PlayState extends MusicBeatState
 	function noteMiss(daNote:Note):Void { //You didn't hit the key and let it go offscreen, also used by Hurt Notes
 		//Dupe note remove
 		notes.forEachAlive(function(note:Note) {
-			if (daNote != note && daNote.mustPress && daNote.noteData == note.noteData && daNote.isSustainNote == note.isSustainNote && Math.abs(daNote.strumTime - note.strumTime) < 1)
+			if (daNote != note && isLocalNote(daNote) && daNote.noteData == note.noteData && daNote.isSustainNote == note.isSustainNote && Math.abs(daNote.strumTime - note.strumTime) < 1)
 				invalidateNote(note);
 		});
 
@@ -3004,14 +3113,37 @@ class PlayState extends MusicBeatState
 		var lastCombo:Int = combo;
 		combo = 0;
 
-		health -= subtract * healthLoss;
+		if (Multiplayer.inGameplay)
+		{
+			if (Multiplayer.localIsBF) health = FlxMath.bound(health - subtract * healthLoss, 0.05, 1.95);
+			else health = FlxMath.bound(health + subtract * healthLoss, 0.05, 1.95);
+		}
+		else
+		{
+			health -= subtract * healthLoss;
+		}
 		if(!practiceMode) songScore -= 10;
 		if(!endingSong) songMisses++;
 		totalPlayed++;
 		RecalculateRating(true);
 
+		if (Multiplayer.inGameplay)
+		{
+			Multiplayer.send('mp_miss', {
+				d: direction,
+				t: note != null ? note.strumTime : Conductor.songPosition,
+				score: songScore,
+				misses: songMisses,
+				hits: songHits,
+				combo: combo,
+				acc: totalPlayed != 0 ? CoolUtil.floorDecimal(ratingPercent * 100, 2) : 0,
+				fc: ratingFC,
+				sub: subtract
+			});
+		}
+
 		// play character anims
-		var char:Character = boyfriend;
+		var char:Character = localChar();
 		if((note != null && note.gfNote) || (SONG.notes[curSection] != null && SONG.notes[curSection].gfSection)) char = gf;
 
 		if(char != null && (note == null || !note.noMissAnimation) && char.hasMissAnimations)
@@ -3028,7 +3160,7 @@ class PlayState extends MusicBeatState
 				gf.specialAnim = true;
 			}
 		}
-		vocals.volume = 0;
+		if(!Multiplayer.inGameplay) vocals.volume = 0;
 	}
 
 	function opponentNoteHit(note:Note):Void
@@ -3108,7 +3240,7 @@ class PlayState extends MusicBeatState
 		if(!note.noAnimation) {
 			var animToPlay:String = singAnimations[Std.int(Math.abs(Math.min(singAnimations.length-1, note.noteData)))];
 
-			var char:Character = boyfriend;
+			var char:Character = localChar();
 			var animCheck:String = 'hey';
 			if(note.gfNote)
 			{
@@ -3133,7 +3265,7 @@ class PlayState extends MusicBeatState
 
 		if(!cpuControlled)
 		{
-			var spr = playerStrums.members[note.noteData];
+			var spr = localStrums().members[note.noteData];
 			if(spr != null) spr.playAnim('confirm', true);
 		}
 		else strumPlayAnim(false, Std.int(Math.abs(note.noteData)), Conductor.stepCrochet * 1.25 / 1000 / playbackRate);
@@ -3147,7 +3279,33 @@ class PlayState extends MusicBeatState
 		}
 		var gainHealth:Bool = true; // prevent health gain, *if* sustains are treated as a singular note
 		if (guitarHeroSustains && note.isSustainNote) gainHealth = false;
-		if (gainHealth) health += note.hitHealth * healthGain;
+		if (gainHealth)
+		{
+			if (Multiplayer.inGameplay)
+			{
+				if (Multiplayer.localIsBF) health = FlxMath.bound(health + note.hitHealth * healthGain, 0.05, 1.95);
+				else health = FlxMath.bound(health - note.hitHealth * healthGain, 0.05, 1.95);
+			}
+			else
+				health += note.hitHealth * healthGain;
+		}
+
+		if (Multiplayer.inGameplay)
+		{
+			Multiplayer.send('mp_hit', {
+				t: note.strumTime,
+				d: leData,
+				s: isSus,
+				r: note.rating,
+				score: songScore,
+				misses: songMisses,
+				hits: songHits,
+				combo: combo,
+				acc: totalPlayed != 0 ? CoolUtil.floorDecimal(ratingPercent * 100, 2) : 0,
+				fc: ratingFC,
+				gain: gainHealth ? note.hitHealth * healthGain : 0
+			});
+		}
 
 		var result:Dynamic = callOnLuas('goodNoteHit', [notes.members.indexOf(note), leData, leType, isSus]);
 		if(result != LuaUtils.Function_Stop && result != LuaUtils.Function_StopHScript && result != LuaUtils.Function_StopAll) callOnHScript('goodNoteHit', [note]);
@@ -3163,7 +3321,7 @@ class PlayState extends MusicBeatState
 
 	public function spawnNoteSplashOnNote(note:Note) {
 		if(note != null) {
-			var strum:StrumNote = playerStrums.members[note.noteData];
+			var strum:StrumNote = localStrums().members[note.noteData];
 			if(strum != null)
 				spawnNoteSplash(strum.x, strum.y, note.noteData, note);
 		}
@@ -3200,6 +3358,7 @@ class PlayState extends MusicBeatState
 
 		FlxG.stage.removeEventListener(KeyboardEvent.KEY_DOWN, onKeyPress);
 		FlxG.stage.removeEventListener(KeyboardEvent.KEY_UP, onKeyRelease);
+		closePopupWindows(true);
 		// Leaving mid-test (pause menu exit etc.) must not leak test mode into normal play
 		CutsceneData.testMode = false;
 		CutsceneData.testData = null;
@@ -3210,12 +3369,288 @@ class PlayState extends MusicBeatState
 		}
 		if (ReplayData.isPlaying)
 			ReplayData.stopPlayback();
+		if (Multiplayer.onMessage == onMultiplayerMessage) Multiplayer.onMessage = null;
+		if (Multiplayer.onDisconnect == onMultiplayerDisconnect) Multiplayer.onDisconnect = null;
 		FlxG.animationTimeScale = 1;
 		#if FLX_PITCH if(FlxG.sound.music != null) FlxG.sound.music.pitch = 1; #end
 		Note.globalRgbShaders = [];
 		backend.NoteTypesConfig.clearNoteTypesData();
 		instance = null;
 		super.destroy();
+	}
+
+	// Character popup windows, ported from VS Dave's Exploitation (expunged.dat) window.
+	// The game window gets centered at 1280x720, the opponent is drawn into a borderless,
+	// transparent, always-on-top window floating on the left of the screen and the player
+	// (plus his strums, notes and splashes) into one floating on the right.
+	#if windows
+	function openPopupWindows()
+	{
+		if (popupWindowMode || dad == null || boyfriend == null)
+			return;
+
+		var mainWindow = Application.current.window;
+		mainWindowProperties = [
+			mainWindow.x, mainWindow.y, mainWindow.width, mainWindow.height,
+			FlxG.fullscreen, FlxG.mouse.useSystemCursor, FlxG.autoPause
+		];
+		if (FlxG.fullscreen)
+			FlxG.fullscreen = false;
+		// the new windows briefly take focus; never let that pause the song
+		FlxG.autoPause = false;
+		FlxG.mouse.useSystemCursor = true;
+
+		var screenwidth = mainWindow.display.bounds.width;
+		var screenheight = mainWindow.display.bounds.height;
+
+		// center
+		mainWindowSteadyX = (screenwidth / 2) - (1280 / 2);
+		mainWindow.x = Std.int(mainWindowSteadyX);
+		mainWindow.y = Std.int((screenheight / 2) - (720 / 2));
+		mainWindow.width = 1280;
+		mainWindow.height = 720;
+
+		var sharedGraphic:Bool = (!dad.isAnimateAtlas && !boyfriend.isAnimateAtlas && dad.graphic == boyfriend.graphic);
+		var opponentTitle:String = dad.curCharacter + '.dat';
+		var playerTitle:String = boyfriend.curCharacter + '.dat';
+		if (playerTitle == opponentTitle)
+			playerTitle = boyfriend.curCharacter + '-2.dat';
+
+		// opponent window: just the character
+		opponentPopup = createPopupWindow(opponentTitle, POPUP_CHAR_WIDTH, POPUP_WINDOW_HEIGHT);
+		opponentCharCameras = [addCharacterCamera(opponentPopup, dad, 0, POPUP_CHAR_WIDTH, POPUP_WINDOW_HEIGHT, !sharedGraphic)];
+
+		// player window: character on the left, his strumline on the right
+		var strumLeft:Float = Math.POSITIVE_INFINITY;
+		var strumRight:Float = Math.NEGATIVE_INFINITY;
+		for (strum in playerStrums.members)
+		{
+			if (strum == null) continue;
+			strumLeft = Math.min(strumLeft, strum.x);
+			strumRight = Math.max(strumRight, strum.x + strum.width);
+		}
+		if (!Math.isFinite(strumLeft) || !Math.isFinite(strumRight))
+		{
+			strumLeft = STRUM_X + (FlxG.width / 2);
+			strumRight = strumLeft + Note.swagWidth * 4;
+		}
+		var strumSpan:Int = Math.ceil(strumRight - strumLeft);
+		var notesScreenX:Int = POPUP_PLAYER_CHAR_WIDTH + POPUP_NOTE_PADDING;
+		var playerWindowWidth:Int = notesScreenX + strumSpan + POPUP_NOTE_PADDING;
+
+		playerPopup = createPopupWindow(playerTitle, playerWindowWidth, POPUP_WINDOW_HEIGHT);
+		playerCharCameras = [addCharacterCamera(playerPopup, boyfriend, 0, POPUP_PLAYER_CHAR_WIDTH, POPUP_WINDOW_HEIGHT, !sharedGraphic)];
+		playerNoteCameras = [addPlayerNotesCamera(playerPopup, strumLeft, strumRight, notesScreenX)];
+
+		// hide everything in the main window that now lives in the popups
+		assignPopupCameras();
+
+		// both start behind the game window and spring out to the sides of the screen
+		opponentPopup.pos.set(mainWindow.x, mainWindow.y);
+		playerPopup.pos.set(mainWindow.x + 1280 - playerWindowWidth, mainWindow.y);
+		popupWindowsSettled = false;
+		popupWindowTime = 0;
+
+		FlxTween.tween(playerPopup.pos, {x: screenwidth - playerWindowWidth - POPUP_SCREEN_MARGIN}, 2, {ease: FlxEase.elasticOut});
+		FlxTween.tween(opponentPopup.pos, {x: POPUP_SCREEN_MARGIN}, 2, {
+			ease: FlxEase.elasticOut,
+			onComplete: function(tween:FlxTween)
+			{
+				if (!popupWindowMode) return;
+				opponentPopupCenter.set(opponentPopup.pos.x, opponentPopup.pos.y);
+				playerPopupCenter.set(playerPopup.pos.x, playerPopup.pos.y);
+				popupWindowsSettled = true;
+			}
+		});
+
+		mainWindow.onClose.add(onMainWindowClose, false, 100);
+		FlxG.signals.preStateSwitch.add(onPreStateSwitchPopups);
+
+		mainWindow.focus();
+		popupWindowMode = true;
+	}
+
+	function createPopupWindow(title:String, width:Int, height:Int):PopupWindow
+	{
+		var popup:PopupWindow = new PopupWindow(title, width, height);
+		popup.window.stage.addEventListener(KeyboardEvent.KEY_DOWN, onKeyPress);
+		popup.window.stage.addEventListener(KeyboardEvent.KEY_UP, onKeyRelease);
+		popup.onClosed = function() closePopupWindows(false);
+		return popup;
+	}
+
+	function addCharacterCamera(popup:PopupWindow, char:Character, areaX:Int, areaW:Int, areaH:Int, exclusive:Bool):PopupWindowCamera
+	{
+		var margin:Int = 40;
+		var drawW:Float = Math.max(1, char.frameWidth * Math.abs(char.scale.x));
+		var drawH:Float = Math.max(1, char.frameHeight * Math.abs(char.scale.y));
+		var zoom:Float = Math.min(1, Math.min((areaW - margin * 2) / drawW, (areaH - margin * 2) / drawH));
+		zoom = Math.max(zoom, 0.2);
+
+		var cam:PopupWindowCamera = new PopupWindowCamera(areaX, 0, Math.ceil(areaW / zoom), Math.ceil(areaH / zoom), zoom);
+		popup.addCamera(cam);
+
+		// scroll is still (0, 0) here, so these bounds are in world space
+		var bounds:FlxRect = char.getScreenBounds(FlxRect.get(), cam);
+		cam.scroll.set(bounds.x + (bounds.width / 2) - (cam.width / 2), bounds.y + (bounds.height / 2) - (cam.height / 2));
+		bounds.put();
+
+		if (exclusive && !char.isAnimateAtlas && char.graphic != null)
+			cam.exclusiveGraphics.push(char.graphic);
+		return cam;
+	}
+
+	function addPlayerNotesCamera(popup:PopupWindow, strumLeft:Float, strumRight:Float, screenX:Int):PopupWindowCamera
+	{
+		var cam:PopupWindowCamera = new PopupWindowCamera(screenX - strumLeft, (POPUP_WINDOW_HEIGHT - FlxG.height) / 2,
+			Math.ceil(strumRight + POPUP_NOTE_PADDING), FlxG.height, 1);
+		return popup.addCamera(cam);
+	}
+
+	function assignPopupCameras()
+	{
+		if (opponentCharCameras != null && dad != null && dad.cameras != opponentCharCameras)
+			dad.cameras = opponentCharCameras;
+
+		if (playerCharCameras != null && boyfriend != null && boyfriend.cameras != playerCharCameras)
+			boyfriend.cameras = playerCharCameras;
+
+		if (playerNoteCameras != null)
+		{
+			for (note in notes.members)
+				if (note != null && note.mustPress && note.cameras != playerNoteCameras)
+					note.cameras = playerNoteCameras;
+			for (strum in playerStrums.members)
+				if (strum != null && strum.cameras != playerNoteCameras)
+					strum.cameras = playerNoteCameras;
+			if (grpNoteSplashes.cameras != playerNoteCameras)
+				grpNoteSplashes.cameras = playerNoteCameras;
+		}
+	}
+
+	function resetPopupCameras()
+	{
+		if (dad != null && dad.cameras == opponentCharCameras)
+			dad.cameras = null;
+		if (boyfriend != null && boyfriend.cameras == playerCharCameras)
+			boyfriend.cameras = null;
+
+		if (notes != null)
+			for (note in notes.members)
+				if (note != null && note.cameras == playerNoteCameras)
+					note.cameras = null;
+		if (playerStrums != null)
+			for (strum in playerStrums.members)
+				if (strum != null && strum.cameras == playerNoteCameras)
+					strum.cameras = null;
+		if (grpNoteSplashes != null && grpNoteSplashes.cameras == playerNoteCameras)
+			grpNoteSplashes.cameras = null;
+	}
+
+	function onMainWindowClose():Void
+	{
+		if (opponentPopup != null) opponentPopup.close();
+		if (playerPopup != null) playerPopup.close();
+	}
+
+	function onPreStateSwitchPopups():Void
+	{
+		// put everything back before the old state gets destroyed
+		closePopupWindows(true);
+	}
+	#end
+
+	function updatePopupWindows(elapsed:Float)
+	{
+		#if windows
+		if (!popupWindowMode)
+			return;
+
+		// notes spawn every frame and Change Character events swap the characters,
+		// so keep re-routing them into the popups
+		assignPopupCameras();
+
+		var mainWindow = Application.current.window;
+		if (popupWindowsSettled)
+		{
+			popupWindowTime += elapsed * 9;
+
+			var screenwidth = mainWindow.display.bounds.width;
+			var screenheight = mainWindow.display.bounds.height;
+
+			var toy = ((-Math.sin((popupWindowTime / 9.5) * 2) * 30 * 5.1) / 1080) * screenheight;
+			var tox = ((-Math.cos((popupWindowTime / 9.5)) * 100) / 1980) * screenwidth;
+
+			if (opponentPopup != null)
+				opponentPopup.pos.set(opponentPopupCenter.x + tox, opponentPopupCenter.y + toy);
+			if (playerPopup != null) // mirrored
+				playerPopup.pos.set(playerPopupCenter.x - tox, playerPopupCenter.y + toy);
+
+			// keep the main window bobbing around the center of the screen
+			mainWindow.y = Math.round(((screenheight / 2) - (720 / 2)) + (Math.sin((popupWindowTime / 30)) * 80));
+			mainWindow.x = Std.int(mainWindowSteadyX);
+			if (mainWindow.width != 1280 || mainWindow.height != 720)
+			{
+				mainWindow.width = 1280;
+				mainWindow.height = 720;
+			}
+		}
+
+		if (opponentPopup != null) opponentPopup.update();
+		if (playerPopup != null) playerPopup.update();
+		#end
+	}
+
+	public function closePopupWindows(instant:Bool = false)
+	{
+		#if windows
+		if (!popupWindowMode)
+			return;
+		popupWindowMode = false;
+		popupWindowsSettled = false;
+
+		var mainWindow = Application.current.window;
+		mainWindow.onClose.remove(onMainWindowClose);
+		FlxG.signals.preStateSwitch.remove(onPreStateSwitchPopups);
+
+		// sprites must stop pointing at the cameras before those get destroyed
+		resetPopupCameras();
+		if (opponentPopup != null)
+		{
+			opponentPopup.close();
+			opponentPopup = null;
+		}
+		if (playerPopup != null)
+		{
+			playerPopup.close();
+			playerPopup = null;
+		}
+		opponentCharCameras = null;
+		playerCharCameras = null;
+		playerNoteCameras = null;
+
+		if (mainWindowProperties.length >= 7)
+		{
+			FlxG.mouse.useSystemCursor = mainWindowProperties[5];
+			FlxG.autoPause = mainWindowProperties[6];
+
+			var wasFullscreen:Bool = mainWindowProperties[4];
+			if (wasFullscreen || instant)
+			{
+				mainWindow.x = mainWindowProperties[0];
+				mainWindow.y = mainWindowProperties[1];
+				mainWindow.width = mainWindowProperties[2];
+				mainWindow.height = mainWindowProperties[3];
+				if (wasFullscreen)
+					FlxG.fullscreen = true;
+			}
+			else
+			{
+				FlxTween.tween(mainWindow, {x: mainWindowProperties[0], y: mainWindowProperties[1], width: mainWindowProperties[2], height: mainWindowProperties[3]}, 1, {ease: FlxEase.circInOut});
+			}
+			mainWindowProperties = [];
+		}
+		#end
 	}
 
 	var lastStepHit:Int = -1;
@@ -3240,6 +3675,19 @@ class PlayState extends MusicBeatState
 		}
 
 		lastStepHit = curStep;
+
+		switch (songName)
+		{
+			case 'corrupted-file':
+				switch (curStep)
+				{
+					case 256:
+						#if windows
+						openPopupWindows();
+						#end
+				}
+		}
+
 		setOnScripts('curStep', curStep);
 		callOnScripts('onStepHit');
 	}
@@ -3283,9 +3731,11 @@ class PlayState extends MusicBeatState
 
 	public function playerDance():Void
 	{
-		var anim:String = boyfriend.getAnimationName();
-		if(boyfriend.holdTimer > Conductor.stepCrochet * (0.0011 #if FLX_PITCH / (FlxG.sound.music != null ? FlxG.sound.music.pitch : 1) #end) * boyfriend.singDuration && anim.startsWith('sing') && !anim.endsWith('miss'))
-			boyfriend.dance();
+		var ch:Character = localChar();
+		if (ch == null) return;
+		var anim:String = ch.getAnimationName();
+		if(ch.holdTimer > Conductor.stepCrochet * (0.0011 #if FLX_PITCH / (FlxG.sound.music != null ? FlxG.sound.music.pitch : 1) #end) * ch.singDuration && anim.startsWith('sing') && !anim.endsWith('miss'))
+			ch.dance();
 	}
 
 	override function sectionHit()
@@ -3714,4 +4164,263 @@ class PlayState extends MusicBeatState
 		return false;
 	}
 	#end
+
+	// ================================================================ multiplayer (1v1)
+
+	var mpStatusTxt:FlxText = null;
+	var mpWaitTxt:FlxText = null;
+	var mpLocalLoaded:Bool = false;
+	var mpRemoteLoaded:Bool = false;
+	var mpStarted:Bool = false;
+	var mpRemotePausing:Bool = false;
+	var mpSyncTimer:Float = 0;
+
+	inline function isLocalNote(n:Note):Bool
+	{
+		return Multiplayer.inGameplay ? (n.mustPress == Multiplayer.localIsBF) : n.mustPress;
+	}
+
+	inline function localStrums():FlxTypedGroup<StrumNote>
+	{
+		return (Multiplayer.inGameplay && !Multiplayer.localIsBF) ? opponentStrums : playerStrums;
+	}
+
+	inline function remoteStrums():FlxTypedGroup<StrumNote>
+	{
+		return (Multiplayer.inGameplay && !Multiplayer.localIsBF) ? playerStrums : opponentStrums;
+	}
+
+	inline function localChar():Character
+	{
+		return (Multiplayer.inGameplay && !Multiplayer.localIsBF) ? dad : boyfriend;
+	}
+
+	inline function remoteChar():Character
+	{
+		return (Multiplayer.inGameplay && !Multiplayer.localIsBF) ? boyfriend : dad;
+	}
+
+	function setupMultiplayer():Void
+	{
+		Multiplayer.resetMatchStats();
+		mpLocalLoaded = false;
+		mpRemoteLoaded = false;
+		mpStarted = false;
+		mpRemotePausing = false;
+		mpSyncTimer = 0;
+
+		mpStatusTxt = new FlxText(FlxG.width - 260, 14, 244, '', 16);
+		mpStatusTxt.setFormat(Paths.font('vcr.ttf'), 16, 0xFFFFE97F, RIGHT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		mpStatusTxt.scrollFactor.set();
+		mpStatusTxt.cameras = [camHUD];
+		add(mpStatusTxt);
+
+		mpWaitTxt = new FlxText(0, FlxG.height / 2 - 30, FlxG.width, 'Waiting for ${Multiplayer.remoteName} to load...', 28);
+		mpWaitTxt.setFormat(Paths.font('vcr.ttf'), 28, FlxColor.WHITE, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		mpWaitTxt.scrollFactor.set();
+		mpWaitTxt.cameras = [camHUD];
+		mpWaitTxt.visible = false;
+		add(mpWaitTxt);
+
+		Multiplayer.onMessage = onMultiplayerMessage;
+		Multiplayer.onDisconnect = onMultiplayerDisconnect;
+	}
+
+	function mpWaitForReady():Void
+	{
+		mpLocalLoaded = true;
+		if (mpWaitTxt != null) mpWaitTxt.visible = true;
+		Multiplayer.send('mp_ready');
+		tryStartMultiplayerCountdown();
+	}
+
+	function tryStartMultiplayerCountdown():Void
+	{
+		if (mpStarted || !mpLocalLoaded || !mpRemoteLoaded) return;
+		if (Multiplayer.isHosting)
+		{
+			mpStarted = true;
+			if (mpWaitTxt != null) mpWaitTxt.visible = false;
+			Multiplayer.send('mp_go');
+			startCountdown();
+		}
+	}
+
+	function onMultiplayerMessage(msg:Dynamic):Void
+	{
+		var t:String = Multiplayer.str(msg, 'type', '');
+		switch (t)
+		{
+			case 'mp_ready':
+				mpRemoteLoaded = true;
+				tryStartMultiplayerCountdown();
+
+			case 'mp_go':
+				if (!mpStarted)
+				{
+					mpStarted = true;
+					if (mpWaitTxt != null) mpWaitTxt.visible = false;
+					startCountdown();
+				}
+
+			case 'mp_key':
+				var lane:Int = Multiplayer.int(msg, 'lane', -1);
+				var down:Bool = Multiplayer.bool(msg, 'down', false);
+				var rStrums = remoteStrums();
+				if (lane >= 0 && lane < rStrums.length)
+				{
+					var spr:StrumNote = rStrums.members[lane];
+					if (spr != null)
+					{
+						if (down)
+						{
+							if (spr.animation.curAnim == null || spr.animation.curAnim.name != 'confirm')
+							{
+								spr.playAnim('pressed');
+								spr.resetAnim = 0;
+							}
+						}
+						else
+						{
+							spr.playAnim('static');
+							spr.resetAnim = 0;
+						}
+					}
+				}
+
+			case 'mp_hit':
+				var strumTime:Float = Multiplayer.num(msg, 't', 0);
+				var lane:Int = Multiplayer.int(msg, 'd', 0);
+				var isSus:Bool = Multiplayer.bool(msg, 's', false);
+				var ratingNameHit:String = Multiplayer.str(msg, 'r', '');
+				var gain:Float = Multiplayer.num(msg, 'gain', 0);
+
+				// Update remote scoreboard stats
+				Multiplayer.remoteStats.score = Multiplayer.int(msg, 'score', Multiplayer.remoteStats.score);
+				Multiplayer.remoteStats.misses = Multiplayer.int(msg, 'misses', Multiplayer.remoteStats.misses);
+				Multiplayer.remoteStats.hits = Multiplayer.int(msg, 'hits', Multiplayer.remoteStats.hits);
+				Multiplayer.remoteStats.combo = Multiplayer.int(msg, 'combo', Multiplayer.remoteStats.combo);
+				Multiplayer.remoteStats.accuracy = Multiplayer.num(msg, 'acc', Multiplayer.remoteStats.accuracy);
+				Multiplayer.remoteStats.fc = Multiplayer.str(msg, 'fc', Multiplayer.remoteStats.fc);
+
+				// Find matching remote note to consume cleanly
+				var matched:Note = null;
+				var bestDiff:Float = 180;
+				notes.forEachAlive(function(n:Note)
+				{
+					if (isLocalNote(n) || n.wasGoodHit || n.noteData != lane || n.isSustainNote != isSus) return;
+					var diff:Float = Math.abs(n.strumTime - strumTime);
+					if (diff < bestDiff)
+					{
+						bestDiff = diff;
+						matched = n;
+					}
+				});
+
+				var ch:Character = remoteChar();
+				if (matched != null && matched.gfNote && gf != null) ch = gf;
+				var rStrums = remoteStrums();
+				var spr:StrumNote = (lane >= 0 && lane < rStrums.length) ? rStrums.members[lane] : null;
+				if (spr != null)
+				{
+					spr.playAnim('confirm', true);
+					spr.resetAnim = Conductor.stepCrochet * 1.25 / 1000 / playbackRate;
+				}
+				if (ratingNameHit == 'sick' && spr != null && !isSus)
+					spawnNoteSplash(spr.x, spr.y, lane, matched);
+
+				if (ch != null && lane >= 0 && lane < singAnimations.length)
+				{
+					var suffix:String = matched != null ? matched.animSuffix : '';
+					ch.playAnim(singAnimations[lane] + suffix, true);
+					ch.holdTimer = 0;
+				}
+				if (matched != null)
+				{
+					matched.wasGoodHit = true;
+					matched.hitByOpponent = true;
+					if (!matched.isSustainNote) invalidateNote(matched);
+				}
+
+				if (gain > 0)
+				{
+					// Remote BF pushes health up; remote Opponent pushes health down
+					if (!Multiplayer.localIsBF) health = FlxMath.bound(health + gain, 0.05, 1.95);
+					else health = FlxMath.bound(health - gain, 0.05, 1.95);
+				}
+				if (songName != 'tutorial') camZooming = true;
+				updateScore(false);
+
+			case 'mp_miss':
+				var lane:Int = Multiplayer.int(msg, 'd', 0);
+				var sub:Float = Multiplayer.num(msg, 'sub', 0.05);
+				Multiplayer.remoteStats.score = Multiplayer.int(msg, 'score', Multiplayer.remoteStats.score);
+				Multiplayer.remoteStats.misses = Multiplayer.int(msg, 'misses', Multiplayer.remoteStats.misses);
+				Multiplayer.remoteStats.hits = Multiplayer.int(msg, 'hits', Multiplayer.remoteStats.hits);
+				Multiplayer.remoteStats.combo = Multiplayer.int(msg, 'combo', Multiplayer.remoteStats.combo);
+				Multiplayer.remoteStats.accuracy = Multiplayer.num(msg, 'acc', Multiplayer.remoteStats.accuracy);
+				Multiplayer.remoteStats.fc = Multiplayer.str(msg, 'fc', Multiplayer.remoteStats.fc);
+
+				var ch:Character = remoteChar();
+				if (ch != null && ch.hasMissAnimations && lane >= 0 && lane < singAnimations.length)
+					ch.playAnim(singAnimations[lane] + 'miss', true);
+
+				if (sub > 0)
+				{
+					if (!Multiplayer.localIsBF) health = FlxMath.bound(health - sub, 0.05, 1.95);
+					else health = FlxMath.bound(health + sub, 0.05, 1.95);
+				}
+				updateScore(true);
+
+			case 'mp_time':
+				if (!Multiplayer.isHosting && startedCountdown && !paused && !endingSong && FlxG.sound.music != null && FlxG.sound.music.playing)
+				{
+					var target:Float = Multiplayer.num(msg, 't', FlxG.sound.music.time);
+					if (Math.abs(FlxG.sound.music.time - target) > 160)
+						setSongTime(target);
+				}
+
+			case 'mp_pause':
+				if (!paused)
+				{
+					mpRemotePausing = true;
+					openPauseMenu();
+				}
+
+			case 'mp_resume':
+				if (paused && subState != null && (subState is PauseSubState))
+					subState.close();
+
+			case 'mp_restart':
+				Multiplayer.resetMatchStats();
+				PauseSubState.restartSong();
+
+			case 'mp_lobby':
+				Multiplayer.activeMode = 'lobby';
+				FlxG.sound.playMusic(Paths.music('freakyMenu'));
+				MusicBeatState.switchState(new MultiplayerLobbyState());
+
+			case 'mp_end':
+				Multiplayer.remoteStats.score = Multiplayer.int(msg, 'score', Multiplayer.remoteStats.score);
+				Multiplayer.remoteStats.misses = Multiplayer.int(msg, 'misses', Multiplayer.remoteStats.misses);
+				Multiplayer.remoteStats.hits = Multiplayer.int(msg, 'hits', Multiplayer.remoteStats.hits);
+				Multiplayer.remoteStats.accuracy = Multiplayer.num(msg, 'acc', Multiplayer.remoteStats.accuracy);
+				Multiplayer.remoteStats.fc = Multiplayer.str(msg, 'fc', Multiplayer.remoteStats.fc);
+				Multiplayer.remoteStats.finished = true;
+		}
+	}
+
+	function onMultiplayerDisconnect(reason:String):Void
+	{
+		if (mpStatusTxt != null) mpStatusTxt.text = 'DISCONNECTED';
+		if (mpWaitTxt != null)
+		{
+			mpWaitTxt.visible = true;
+			mpWaitTxt.text = '$reason — Press ESC to return';
+		}
+		if (!mpStarted)
+		{
+			MusicBeatState.switchState(new MultiplayerLobbyState());
+		}
+	}
 }

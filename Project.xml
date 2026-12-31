@@ -94,6 +94,13 @@
 	<haxelib name="flixel-addons" />
 	<haxelib name="tjson" />
 
+	<!-- HaxeUI powers the debug editors (camera/stage/character/cutscene/chart) -->
+	<haxelib name="haxeui-core" />
+	<haxelib name="haxeui-flixel" />
+	<haxedef name="haxeui_no_mouse_reset" />
+	<haxedef name="haxeui_dont_impose_base_class" />
+	<haxedef name="haxeui_flixel_no_custom_cursors" />
+
 	<!--Psych stuff needed-->
 	<haxelib name="linc_luajit" if="LUA_ALLOWED"/>
 	<haxelib name="SScript" if="HSCRIPT_ALLOWED"/>

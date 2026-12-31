@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+	HaxeUI module for the debug editors.
+	`Toolkit.init()` reads this to build the component registry, so every component
+	package that the editors use has to be listed here. The editor theme itself is
+	applied at runtime from `backend.EditorUI` (see EditorUI.THEME_CSS).
+-->
+<module>
+	<components>
+		<class package="haxe.ui.backend.flixel.components" loadAll="true" />
+		<class package="haxe.ui.components" loadAll="true" />
+		<class package="haxe.ui.containers.dialogs" loadAll="true" />
+		<class package="haxe.ui.containers.menus" loadAll="true" />
+		<class package="haxe.ui.containers.properties" loadAll="true" />
+		<class package="haxe.ui.containers" loadAll="true" />
+		<class package="haxe.ui.core" loadAll="true" />
+	</components>
+</module>

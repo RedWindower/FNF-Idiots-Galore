@@ -36,7 +36,11 @@ class PauseSubState extends MusicBeatSubstate
 	{
 		if(Difficulty.list.length < 2) menuItemsOG.remove('Change Difficulty'); //No need to change difficulty if there is only one!
 
-		if(PlayState.chartingMode)
+		if(backend.Multiplayer.inGameplay)
+		{
+			menuItemsOG = ['Resume', 'Restart Song', 'Back to Lobby', 'Disconnect'];
+		}
+		else if(PlayState.chartingMode)
 		{
 			menuItemsOG.insert(2, 'Leave Charting Mode');
 			
@@ -254,6 +258,7 @@ class PauseSubState extends MusicBeatSubstate
 			switch (daSelected)
 			{
 				case "Resume":
+					if(backend.Multiplayer.inGameplay) backend.Multiplayer.send('mp_resume');
 					close();
 				case 'Change Difficulty':
 					menuItems = difficultyChoices;
@@ -264,7 +269,23 @@ class PauseSubState extends MusicBeatSubstate
 					PlayState.changedDifficulty = true;
 					practiceText.visible = PlayState.instance.practiceMode;
 				case "Restart Song":
+					if(backend.Multiplayer.inGameplay)
+					{
+						backend.Multiplayer.send('mp_restart');
+						backend.Multiplayer.resetMatchStats();
+					}
 					restartSong();
+				case 'Back to Lobby':
+					backend.Multiplayer.send('mp_lobby');
+					backend.Multiplayer.activeMode = 'lobby';
+					PlayState.chartingMode = false;
+					FlxG.sound.playMusic(Paths.music('freakyMenu'));
+					MusicBeatState.switchState(new states.MultiplayerLobbyState());
+				case 'Disconnect':
+					backend.Multiplayer.disconnect('Left match');
+					PlayState.chartingMode = false;
+					FlxG.sound.playMusic(Paths.music('freakyMenu'));
+					MusicBeatState.switchState(new states.MainMenuState());
 				case "Leave Charting Mode":
 					restartSong();
 					PlayState.chartingMode = false;

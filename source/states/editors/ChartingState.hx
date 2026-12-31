@@ -30,6 +30,7 @@ import openfl.utils.Assets as OpenFlAssets;
 import backend.Song;
 import backend.Section;
 import backend.StageData;
+import backend.Multiplayer;
 
 import objects.Note;
 import objects.StrumNote;
@@ -370,11 +371,12 @@ class ChartingState extends MusicBeatState
 			{name: "Events", label: 'Events'},
 			{name: "Charting", label: 'Charting'},
 			{name: "Data", label: 'Data'},
+			{name: "Collab", label: 'Collab'},
 		];
 
 		UI_box = new FlxUITabMenu(null, tabs, true);
 
-		UI_box.resize(300, 400);
+		UI_box.resize(340, 400);
 		UI_box.x = 640 + GRID_SIZE / 2;
 		UI_box.y = 25;
 		UI_box.scrollFactor.set();
@@ -415,6 +417,7 @@ class ChartingState extends MusicBeatState
 		addEventsUI();
 		addChartingUI();
 		addDataUI();
+		addCollabUI();
 		updateHeads();
 		updateWaveform();
 		//UI_box.selected_tab = 4;
@@ -434,6 +437,8 @@ class ChartingState extends MusicBeatState
 		zoomTxt.setFormat(Paths.font("vcr.ttf"), 16, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE_FAST, FlxColor.BLACK);
 		zoomTxt.scrollFactor.set();
 		add(zoomTxt);
+
+		setupCollabOverlay();
 
 		updateGrid();
 		super.create();
@@ -462,6 +467,7 @@ class ChartingState extends MusicBeatState
 		check_voices.callback = function()
 		{
 			_song.needsVoices = check_voices.checked;
+			mpSendSongMeta();
 			//trace('CHECKED!');
 		};
 
@@ -528,6 +534,7 @@ class ChartingState extends MusicBeatState
 					_song.notes[sec].sectionNotes = [];
 				}
 				updateGrid();
+				mpSendFullChart();
 			}, null,ignoreWarnings));
 
 			});
@@ -800,6 +807,8 @@ class ChartingState extends MusicBeatState
 				}
 			}
 			updateGrid();
+			mpSendSectionNotes(curSec);
+			if(check_eventsSec.checked) mpSendEvents();
 		});
 
 		var clearSectionButton:FlxButton = new FlxButton(pasteButton.x + 100, pasteButton.y, "Clear", function()
@@ -825,6 +834,8 @@ class ChartingState extends MusicBeatState
 			}
 			updateGrid();
 			updateNoteUI();
+			mpSendSectionNotes(curSec);
+			if(check_eventsSec.checked) mpSendEvents();
 		});
 		clearSectionButton.color = FlxColor.RED;
 		clearSectionButton.label.color = FlxColor.WHITE;
@@ -843,6 +854,7 @@ class ChartingState extends MusicBeatState
 				_song.notes[curSec].sectionNotes[i] = note;
 			}
 			updateGrid();
+			mpSendSectionNotes(curSec);
 		});
 
 		var stepperCopy:FlxUINumericStepper = null;
@@ -879,6 +891,8 @@ class ChartingState extends MusicBeatState
 				}
 			}
 			updateGrid();
+			mpSendSectionNotes(daSec);
+			mpSendEvents();
 		});
 		copyLastButton.setGraphicSize(80, 30);
 		copyLastButton.updateHitbox();
@@ -908,6 +922,7 @@ class ChartingState extends MusicBeatState
 			}
 
 			updateGrid();
+			mpSendSectionNotes(curSec);
 		});
 		var mirrorButton:FlxButton = new FlxButton(duetButton.x + 100, duetButton.y, "Mirror Notes", function()
 		{
@@ -928,6 +943,7 @@ class ChartingState extends MusicBeatState
 			}
 
 			updateGrid();
+			mpSendSectionNotes(curSec);
 		});
 
 		tab_group_section.add(new FlxText(stepperBeats.x, stepperBeats.y - 15, 0, 'Beats per Section:'));
@@ -1076,7 +1092,7 @@ class ChartingState extends MusicBeatState
 				if (curSelectedNote != null &&  eventStuff != null) {
 				if (curSelectedNote != null && curSelectedNote[2] == null){
 				curSelectedNote[1][curEventSelected][0] = eventStuff[selectedEvent][0];
-
+				mpSendEvents();
 				}
 				updateGrid();
 			}
@@ -1115,6 +1131,7 @@ class ChartingState extends MusicBeatState
 
 				changeEventSelected();
 				updateGrid();
+				mpSendEvents();
 			}
 		});
 		removeButton.setGraphicSize(Std.int(removeButton.height), Std.int(removeButton.height));
@@ -1134,6 +1151,7 @@ class ChartingState extends MusicBeatState
 
 				changeEventSelected(1);
 				updateGrid();
+				mpSendEvents();
 			}
 		});
 		addButton.setGraphicSize(Std.int(removeButton.width), Std.int(removeButton.height));
@@ -1632,18 +1650,22 @@ class ChartingState extends MusicBeatState
 
 					updateGrid();
 					updateHeads();
+					mpSendSectionMeta(curSec);
 
 				case 'GF section':
 					_song.notes[curSec].gfSection = check.checked;
 
 					updateGrid();
 					updateHeads();
+					mpSendSectionMeta(curSec);
 
 				case 'Change BPM':
 					_song.notes[curSec].changeBPM = check.checked;
+					mpSendSectionMeta(curSec);
 					FlxG.log.add('changed bpm shit');
 				case "Alt Animation":
 					_song.notes[curSec].altAnim = check.checked;
+					mpSendSectionMeta(curSec);
 			}
 		}
 		else if (id == FlxUINumericStepper.CHANGE_EVENT && (sender is FlxUINumericStepper))
@@ -1656,9 +1678,11 @@ class ChartingState extends MusicBeatState
 				case 'section_beats':
 					_song.notes[curSec].sectionBeats = nums.value;
 					reloadGridLayer();
+					mpSendSectionMeta(curSec);
 
 				case 'song_speed':
 					_song.speed = nums.value;
+					mpSendSongMeta();
 
 				case 'song_bpm':
 					_song.bpm = nums.value;
@@ -1666,16 +1690,19 @@ class ChartingState extends MusicBeatState
 					Conductor.bpm = nums.value;
 					stepperSusLength.stepSize = Math.ceil(Conductor.stepCrochet / 2);
 					updateGrid();
+					mpSendSongMeta();
 
 				case 'note_susLength':
 					if(curSelectedNote != null && curSelectedNote[2] != null) {
 						curSelectedNote[2] = nums.value;
 						updateGrid();
+						mpSendSectionNotes(curSec);
 					}
 
 				case 'section_bpm':
 					_song.notes[curSec].bpm = nums.value;
 					updateGrid();
+					mpSendSectionMeta(curSec);
 
 				case 'inst_volume':
 					FlxG.sound.music.volume = nums.value;
@@ -1693,21 +1720,27 @@ class ChartingState extends MusicBeatState
 		else if(id == FlxUIInputText.CHANGE_EVENT && (sender is FlxUIInputText)) {
 			if(sender == noteSplashesInputText) {
 				_song.splashSkin = noteSplashesInputText.text;
+				mpSendSongMeta();
 			}
 			else if(sender == noteSkinInputText) {
 				_song.arrowSkin = noteSkinInputText.text;
+				mpSendSongMeta();
 			}
 			else if(sender == gameOverCharacterInputText) {
 				_song.gameOverChar = gameOverCharacterInputText.text;
+				mpSendSongMeta();
 			}
 			else if(sender == gameOverSoundInputText) {
 				_song.gameOverSound = gameOverSoundInputText.text;
+				mpSendSongMeta();
 			}
 			else if(sender == gameOverLoopInputText) {
 				_song.gameOverLoop = gameOverLoopInputText.text;
+				mpSendSongMeta();
 			}
 			else if(sender == gameOverEndInputText) {
 				_song.gameOverEnd = gameOverEndInputText.text;
+				mpSendSongMeta();
 			}
 			else if(curSelectedNote != null)
 			{
@@ -1716,6 +1749,7 @@ class ChartingState extends MusicBeatState
 					{
 						curSelectedNote[1][curEventSelected][1] = value1InputText.text;
 						updateGrid();
+						mpSendEvents();
 					}
 				}
 				else if(sender == value2InputText) {
@@ -1723,6 +1757,7 @@ class ChartingState extends MusicBeatState
 					{
 						curSelectedNote[1][curEventSelected][2] = value2InputText.text;
 						updateGrid();
+						mpSendEvents();
 					}
 				}
 				else if(sender == strumTimeInputText) {
@@ -1730,6 +1765,8 @@ class ChartingState extends MusicBeatState
 					if(Math.isNaN(value)) value = 0;
 					curSelectedNote[0] = value;
 					updateGrid();
+					if (Std.isOfType(curSelectedNote[1], Array)) mpSendEvents();
+					else mpSendSectionNotes(curSec);
 				}
 			}
 		}
@@ -1769,6 +1806,7 @@ class ChartingState extends MusicBeatState
 	var colorSine:Float = 0;
 	override function update(elapsed:Float)
 	{
+		updateCollab(elapsed);
 		curStep = recalculateSteps();
 
 		if(FlxG.sound.music != null && FlxG.sound.music.playing && curBeat != lastBopBeat)
@@ -1879,6 +1917,7 @@ class ChartingState extends MusicBeatState
 							selectNote(note);
 							curSelectedNote[3] = curNoteTypes[currentType];
 							updateGrid();
+							mpSendSectionNotes(curSec);
 						}
 						else
 						{
@@ -1933,6 +1972,11 @@ class ChartingState extends MusicBeatState
 		{
 			if (!FlxG.mouse.pressed)
 			{
+				if (draggingNote)
+				{
+					if (dragTarget != null && Std.isOfType(dragTarget[1], Array)) mpSendEvents();
+					else mpSendSectionNotes(curSec);
+				}
 				dragPending = false;
 				draggingNote = false;
 				dragTarget = null;
@@ -2014,6 +2058,11 @@ class ChartingState extends MusicBeatState
 			}
 		}
 
+		if (blockInput && collabChatInput != null && collabChatInput.hasFocus && FlxG.keys.justPressed.ENTER)
+		{
+			sendCollabChat();
+		}
+
 		if (!blockInput)
 		{
 			if (FlxG.keys.justPressed.ESCAPE)
@@ -2067,9 +2116,10 @@ class ChartingState extends MusicBeatState
 
 			if (FlxG.keys.justPressed.DELETE && selectedNotes.length > 0)
 			{
+				var hadEvents:Bool = false;
 				for (n in selectedNotes)
 				{
-					if(Std.isOfType(n[1], Array)) _song.events.remove(n);
+					if(Std.isOfType(n[1], Array)) { _song.events.remove(n); hadEvents = true; }
 					else _song.notes[curSec].sectionNotes.remove(n);
 					if(n == curSelectedNote) curSelectedNote = null;
 				}
@@ -2077,6 +2127,8 @@ class ChartingState extends MusicBeatState
 				FlxG.sound.play(Paths.sound('removeNote'));
 				onChartEdited();
 				updateGrid();
+				mpSendSectionNotes(curSec);
+				if (hadEvents) mpSendEvents();
 			}
 
 
@@ -2084,10 +2136,19 @@ class ChartingState extends MusicBeatState
 				// Protect against lost data when quickly leaving the chart editor.
 				stopIdleMusic();
 				autosaveSong();
-				PlayState.chartingMode = false;
-				MusicBeatState.switchState(new states.editors.MasterEditorMenu());
+				if (Multiplayer.inCharting)
+				{
+					Multiplayer.send('chart_lobby');
+					Multiplayer.activeMode = 'lobby';
+					MusicBeatState.switchState(new states.MultiplayerLobbyState());
+				}
+				else
+				{
+					PlayState.chartingMode = false;
+					MusicBeatState.switchState(new states.editors.MasterEditorMenu());
+				}
 				FlxG.sound.playMusic(Paths.music('freakyMenu'));
-				FlxG.mouse.visible = false;
+				FlxG.mouse.visible = !Multiplayer.isConnected ? false : true;
 				return;
 			}
 
@@ -2512,6 +2573,9 @@ class ChartingState extends MusicBeatState
 
 	override function destroy()
 	{
+		if (Multiplayer.onMessage == onCollabMessage) Multiplayer.onMessage = null;
+		if (Multiplayer.onChat == onCollabChat) Multiplayer.onChat = null;
+		if (Multiplayer.onDisconnect == onCollabDisconnect) Multiplayer.onDisconnect = null;
 		Note.globalRgbShaders = [];
 		backend.NoteTypesConfig.clearNoteTypesData();
 		super.destroy();
@@ -2822,6 +2886,7 @@ class ChartingState extends MusicBeatState
 
 		updateNoteUI();
 		updateGrid();
+		mpSendSectionNotes(curSec);
 	}
 
 	function recalculateSteps(add:Float = 0):Int
@@ -3452,6 +3517,7 @@ class ChartingState extends MusicBeatState
 					if(i == curSelectedNote) curSelectedNote = null;
 					//FlxG.log.add('FOUND EVIL NOTE');
 					_song.notes[curSec].sectionNotes.remove(i);
+					mpSendNoteDel(curSec, note.strumTime, noteDataToCheck);
 					break;
 				}
 			}
@@ -3469,6 +3535,7 @@ class ChartingState extends MusicBeatState
 					}
 					//FlxG.log.add('FOUND EVIL EVENT');
 					_song.events.remove(i);
+					mpSendEvents();
 					break;
 				}
 			}
@@ -3524,8 +3591,10 @@ class ChartingState extends MusicBeatState
 
 		if(noteData > -1)
 		{
-			_song.notes[curSec].sectionNotes.push([noteStrum, noteData, noteSus, curNoteTypes[daType]]);
-			curSelectedNote = _song.notes[curSec].sectionNotes[_song.notes[curSec].sectionNotes.length - 1];
+			var newNote:Array<Dynamic> = [noteStrum, noteData, noteSus, curNoteTypes[daType]];
+			_song.notes[curSec].sectionNotes.push(newNote);
+			curSelectedNote = newNote;
+			mpSendNoteAdd(curSec, newNote);
 		}
 		else
 		{
@@ -3535,12 +3604,15 @@ class ChartingState extends MusicBeatState
 			_song.events.push([noteStrum, [[event, text1, text2]]]);
 			curSelectedNote = _song.events[_song.events.length - 1];
 			curEventSelected = 0;
+			mpSendEvents();
 		}
 		changeEventSelected();
 
 		if (FlxG.keys.pressed.CONTROL && noteData > -1)
 		{
-			_song.notes[curSec].sectionNotes.push([noteStrum, (noteData + 4) % 8, noteSus, curNoteTypes[daType]]);
+			var mirrorNote:Array<Dynamic> = [noteStrum, (noteData + 4) % 8, noteSus, curNoteTypes[daType]];
+			_song.notes[curSec].sectionNotes.push(mirrorNote);
+			mpSendNoteAdd(curSec, mirrorNote);
 		}
 
 		//trace(noteData + ', ' + noteStrum + ', ' + curSec);
@@ -3652,6 +3724,7 @@ class ChartingState extends MusicBeatState
 	function clearEvents() {
 		_song.events = [];
 		updateGrid();
+		mpSendEvents();
 	}
 
 	private function saveLevel()
@@ -3739,6 +3812,467 @@ class ChartingState extends MusicBeatState
 		
 		if(_song.notes[section] != null) val = _song.notes[section].sectionBeats;
 		return val != null ? val : 4;
+	}
+
+	// ================================================================ collaborative charting
+
+	var collabStatusTxt:FlxText;
+	var collabPartnerTxt:FlxText;
+	var collabChatTxt:FlxText;
+	var collabChatInput:FlxUIInputText;
+	var collabOverlayTxt:FlxText;
+	var collabToastTxt:FlxText;
+	var collabToastTimer:Float = 0;
+
+	var partnerCursor:FlxSprite;
+	var partnerCursorLabel:FlxText;
+	var partnerSec:Int = -1;
+	var partnerCol:Float = 0;
+	var partnerStrum:Float = 0;
+	var lastCursorSend:Float = 0;
+	var lastSentCol:Float = -1;
+	var lastSentStrum:Float = -1;
+	var lastSentSec:Int = -1;
+	var lastCollabChatVer:Int = -1;
+	var applyingRemoteEdit:Bool = false;
+
+	function addCollabUI():Void
+	{
+		var tab = new FlxUI(null, UI_box);
+		tab.name = 'Collab';
+
+		collabStatusTxt = new FlxText(10, 8, 315, 'Status: Offline', 12);
+		collabStatusTxt.setFormat(Paths.font('vcr.ttf'), 12, 0xFFFFE97F, LEFT);
+		tab.add(collabStatusTxt);
+
+		collabPartnerTxt = new FlxText(10, 26, 315, 'Partner: none', 12);
+		collabPartnerTxt.setFormat(Paths.font('vcr.ttf'), 12, 0xFF66EEFF, LEFT);
+		tab.add(collabPartnerTxt);
+
+		var jumpBtn:FlxButton = new FlxButton(10, 48, 'Jump to Partner', function()
+		{
+			if (Multiplayer.inCharting && partnerSec >= 0 && partnerSec < _song.notes.length)
+				changeSection(partnerSec);
+		});
+		jumpBtn.setGraphicSize(102, 24);
+		jumpBtn.updateHitbox();
+		tab.add(jumpBtn);
+
+		var syncBtn:FlxButton = new FlxButton(118, 48, 'Sync Chart', function()
+		{
+			if (Multiplayer.inCharting)
+			{
+				mpSendFullChart();
+				Multiplayer.addSystemLog('Sent full chart sync to ${Multiplayer.remoteName}.');
+				refreshCollabChat();
+			}
+		});
+		syncBtn.setGraphicSize(96, 24);
+		syncBtn.updateHitbox();
+		tab.add(syncBtn);
+
+		var lobbyBtn:FlxButton = new FlxButton(220, 48, 'Lobby', function()
+		{
+			stopIdleMusic();
+			autosaveSong();
+			if (Multiplayer.inCharting)
+			{
+				Multiplayer.send('chart_lobby');
+				Multiplayer.activeMode = 'lobby';
+			}
+			MusicBeatState.switchState(new states.MultiplayerLobbyState());
+		});
+		lobbyBtn.setGraphicSize(96, 24);
+		lobbyBtn.updateHitbox();
+		tab.add(lobbyBtn);
+
+		var chatBg:FlxSprite = new FlxSprite(10, 82).makeGraphic(315, 240, 0xFF14141E);
+		chatBg.alpha = 0.92;
+		tab.add(chatBg);
+
+		collabChatTxt = new FlxText(16, 88, 303, '', 11);
+		collabChatTxt.setFormat(Paths.font('vcr.ttf'), 11, FlxColor.WHITE, LEFT);
+		tab.add(collabChatTxt);
+
+		collabChatInput = new FlxUIInputText(10, 332, 232, '', 11);
+		blockPressWhileTypingOn.push(collabChatInput);
+		tab.add(collabChatInput);
+
+		var sendBtn:FlxButton = new FlxButton(248, 330, 'Send', function() sendCollabChat());
+		sendBtn.setGraphicSize(76, 24);
+		sendBtn.updateHitbox();
+		tab.add(sendBtn);
+
+		UI_box.addGroup(tab);
+	}
+
+	function setupCollabOverlay():Void
+	{
+		partnerCursor = new FlxSprite().makeGraphic(16, 16, 0xFF00E5FF);
+		partnerCursor.alpha = 0.85;
+		partnerCursor.visible = false;
+		add(partnerCursor);
+
+		partnerCursorLabel = new FlxText(0, 0, 180, '', 12);
+		partnerCursorLabel.setFormat(Paths.font('vcr.ttf'), 12, 0xFF00E5FF, LEFT, FlxTextBorderStyle.OUTLINE_FAST, FlxColor.BLACK);
+		partnerCursorLabel.visible = false;
+		add(partnerCursorLabel);
+
+		collabOverlayTxt = new FlxText(10, 32, 340, '', 14);
+		collabOverlayTxt.setFormat(Paths.font('vcr.ttf'), 14, 0xFF66EEFF, LEFT, FlxTextBorderStyle.OUTLINE_FAST, FlxColor.BLACK);
+		collabOverlayTxt.scrollFactor.set();
+		collabOverlayTxt.visible = Multiplayer.inCharting;
+		add(collabOverlayTxt);
+
+		collabToastTxt = new FlxText(14, FlxG.height - 46, 620, '', 15);
+		collabToastTxt.setFormat(Paths.font('vcr.ttf'), 15, 0xFFFFE97F, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
+		collabToastTxt.scrollFactor.set();
+		collabToastTxt.visible = false;
+		add(collabToastTxt);
+
+		if (Multiplayer.inCharting)
+		{
+			Multiplayer.onMessage = onCollabMessage;
+			Multiplayer.onChat = onCollabChat;
+			Multiplayer.onDisconnect = onCollabDisconnect;
+			refreshCollabChat();
+		}
+	}
+
+	function sendCollabChat():Void
+	{
+		if (collabChatInput == null) return;
+		var txt:String = collabChatInput.text;
+		if (txt != null && StringTools.trim(txt).length > 0)
+		{
+			Multiplayer.sendChat(txt);
+			collabChatInput.text = '';
+			refreshCollabChat();
+		}
+	}
+
+	function onCollabChat(sender:String, text:String, color:Int):Void
+	{
+		refreshCollabChat();
+		if (collabToastTxt != null)
+		{
+			collabToastTxt.text = '[$sender] $text';
+			collabToastTxt.color = color;
+			collabToastTxt.alpha = 1;
+			collabToastTxt.visible = true;
+			collabToastTimer = 4.0;
+		}
+	}
+
+	function onCollabDisconnect(reason:String):Void
+	{
+		showCollabToast(reason, 0xFFFF6B6B);
+		if (collabStatusTxt != null) collabStatusTxt.text = 'Status: Disconnected';
+		if (collabOverlayTxt != null) collabOverlayTxt.text = 'Collab: Disconnected';
+		if (partnerCursor != null) partnerCursor.visible = false;
+		if (partnerCursorLabel != null) partnerCursorLabel.visible = false;
+	}
+
+	function showCollabToast(msg:String, color:Int = 0xFFFFE97F):Void
+	{
+		if (collabToastTxt == null) return;
+		collabToastTxt.text = msg;
+		collabToastTxt.color = color;
+		collabToastTxt.alpha = 1;
+		collabToastTxt.visible = true;
+		collabToastTimer = 4.0;
+	}
+
+	function refreshCollabChat():Void
+	{
+		if (collabChatTxt == null || lastCollabChatVer == Multiplayer.chatVersion) return;
+		lastCollabChatVer = Multiplayer.chatVersion;
+		var start:Int = FlxMath.maxInt(0, Multiplayer.chatLog.length - 12);
+		var lines:Array<String> = [];
+		for (i in start...Multiplayer.chatLog.length)
+		{
+			var e = Multiplayer.chatLog[i];
+			lines.push('[${e.sender}] ${e.text}');
+		}
+		collabChatTxt.text = lines.join('\n');
+	}
+
+	function updateCollab(elapsed:Float):Void
+	{
+		if (collabToastTimer > 0 && collabToastTxt != null)
+		{
+			collabToastTimer -= elapsed;
+			if (collabToastTimer <= 0.6)
+				collabToastTxt.alpha = Math.max(0, collabToastTimer / 0.6);
+			if (collabToastTimer <= 0)
+				collabToastTxt.visible = false;
+		}
+
+		if (!Multiplayer.isConnected && !Multiplayer.isConnecting && !Multiplayer.isWaitingForClient)
+		{
+			if (collabStatusTxt != null) collabStatusTxt.text = 'Status: Offline (open Lobby tab)';
+			if (collabPartnerTxt != null) collabPartnerTxt.text = 'Partner: none';
+			if (collabOverlayTxt != null) collabOverlayTxt.visible = false;
+			if (partnerCursor != null) partnerCursor.visible = false;
+			if (partnerCursorLabel != null) partnerCursorLabel.visible = false;
+			return;
+		}
+
+		Multiplayer.poll(elapsed);
+		refreshCollabChat();
+
+		if (collabStatusTxt != null)
+			collabStatusTxt.text = 'Status: ${Multiplayer.statusText} (${Multiplayer.pingMs} ms)';
+		if (collabPartnerTxt != null)
+			collabPartnerTxt.text = partnerSec >= 0 ? 'Partner: ${Multiplayer.remoteName} @ Sec $partnerSec' : 'Partner: ${Multiplayer.remoteName}';
+		if (collabOverlayTxt != null)
+		{
+			collabOverlayTxt.visible = true;
+			collabOverlayTxt.text = 'Collab: ${Multiplayer.remoteName}'
+				+ (partnerSec >= 0 ? ' (Sec $partnerSec)' : '')
+				+ '  ${Multiplayer.pingMs}ms';
+		}
+
+		if (!Multiplayer.inCharting) return;
+
+		// Broadcast local cursor position (throttled ~15Hz)
+		lastCursorSend += elapsed;
+		if (lastCursorSend >= 0.065 && gridBG != null)
+		{
+			var col:Float = (FlxG.mouse.x - gridBG.x) / GRID_SIZE;
+			var strum:Float = getStrumTime(FlxG.mouse.y * (getSectionBeats() / 4), true) + sectionStartTime();
+			if (curSec != lastSentSec || Math.abs(col - lastSentCol) > 0.05 || Math.abs(strum - lastSentStrum) > 5)
+			{
+				lastCursorSend = 0;
+				lastSentSec = curSec;
+				lastSentCol = col;
+				lastSentStrum = strum;
+				Multiplayer.send('chart_cursor', {sec: curSec, col: col, strum: strum});
+			}
+		}
+
+		// Render partner cursor when viewing the same section
+		if (partnerCursor != null && gridBG != null)
+		{
+			var show:Bool = partnerSec == curSec && partnerCol >= -0.5 && partnerCol <= columns + 0.5;
+			partnerCursor.visible = show;
+			partnerCursorLabel.visible = show;
+			if (show)
+			{
+				var relStrum:Float = partnerStrum - sectionStartTime();
+				var cx:Float = gridBG.x + partnerCol * GRID_SIZE - 8;
+				var cy:Float = getYfromStrumNotes(relStrum, getSectionBeats()) - 8;
+				partnerCursor.setPosition(cx, cy);
+				partnerCursorLabel.text = Multiplayer.remoteName;
+				partnerCursorLabel.setPosition(cx + 18, cy - 2);
+			}
+		}
+	}
+
+	// ---- outgoing chart sync helpers ----
+
+	function mpSendNoteAdd(sec:Int, note:Array<Dynamic>):Void
+	{
+		if (applyingRemoteEdit || !Multiplayer.inCharting || note == null) return;
+		Multiplayer.send('chart_note_add', {sec: sec, note: [note[0], note[1], note[2], note[3]]});
+	}
+
+	function mpSendNoteDel(sec:Int, strum:Float, data:Int):Void
+	{
+		if (applyingRemoteEdit || !Multiplayer.inCharting) return;
+		Multiplayer.send('chart_note_del', {sec: sec, strum: strum, data: data});
+	}
+
+	function mpSendSectionNotes(sec:Int):Void
+	{
+		if (applyingRemoteEdit || !Multiplayer.inCharting || _song.notes[sec] == null) return;
+		Multiplayer.send('chart_sec_notes', {sec: sec, notes: Json.stringify(_song.notes[sec].sectionNotes)});
+	}
+
+	function mpSendSectionMeta(sec:Int):Void
+	{
+		if (applyingRemoteEdit || !Multiplayer.inCharting || _song.notes[sec] == null) return;
+		var s = _song.notes[sec];
+		Multiplayer.send('chart_sec_meta', {
+			sec: sec,
+			mustHit: s.mustHitSection,
+			gf: s.gfSection,
+			alt: s.altAnim,
+			changeBPM: s.changeBPM,
+			bpm: s.bpm,
+			beats: getSectionBeats(sec)
+		});
+	}
+
+	function mpSendSongMeta():Void
+	{
+		if (applyingRemoteEdit || !Multiplayer.inCharting) return;
+		Multiplayer.send('chart_song_meta', {
+			bpm: _song.bpm,
+			speed: _song.speed,
+			needsVoices: _song.needsVoices,
+			splashSkin: _song.splashSkin,
+			arrowSkin: _song.arrowSkin,
+			gameOverChar: _song.gameOverChar,
+			gameOverSound: _song.gameOverSound,
+			gameOverLoop: _song.gameOverLoop,
+			gameOverEnd: _song.gameOverEnd
+		});
+	}
+
+	function mpSendEvents():Void
+	{
+		if (applyingRemoteEdit || !Multiplayer.inCharting) return;
+		Multiplayer.send('chart_events', {events: Json.stringify(_song.events)});
+	}
+
+	function mpSendFullChart():Void
+	{
+		if (applyingRemoteEdit || !Multiplayer.inCharting) return;
+		Multiplayer.send('chart_full', {chart: Json.stringify(_song)});
+	}
+
+	// ---- incoming chart sync handler ----
+
+	function ensureSection(sec:Int):Void
+	{
+		while (_song.notes.length <= sec)
+		{
+			_song.notes.push({
+				sectionNotes: [],
+				sectionBeats: 4,
+				mustHitSection: true,
+				gfSection: false,
+				bpm: _song.bpm,
+				changeBPM: false,
+				altAnim: false
+			});
+		}
+	}
+
+	function onCollabMessage(msg:Dynamic):Void
+	{
+		var t:String = Multiplayer.str(msg, 'type', '');
+		applyingRemoteEdit = true;
+		try
+		{
+			switch (t)
+			{
+				case 'chart_cursor':
+					partnerSec = Multiplayer.int(msg, 'sec', -1);
+					partnerCol = Multiplayer.num(msg, 'col', 0);
+					partnerStrum = Multiplayer.num(msg, 'strum', 0);
+
+				case 'chart_note_add':
+					var sec:Int = Multiplayer.int(msg, 'sec', 0);
+					var rawNote:Array<Dynamic> = Reflect.field(msg, 'note');
+					if (rawNote != null && rawNote.length >= 3)
+					{
+						ensureSection(sec);
+						_song.notes[sec].sectionNotes.push(rawNote);
+						if (sec == curSec || sec == curSec + 1) updateGrid();
+					}
+
+				case 'chart_note_del':
+					var sec:Int = Multiplayer.int(msg, 'sec', 0);
+					var strum:Float = Multiplayer.num(msg, 'strum', 0);
+					var data:Int = Multiplayer.int(msg, 'data', 0);
+					if (_song.notes[sec] != null)
+					{
+						var list = _song.notes[sec].sectionNotes;
+						for (i in 0...list.length)
+						{
+							var n = list[i];
+							if (Math.abs(n[0] - strum) < 1.0 && Std.int(n[1]) == data)
+							{
+								if (n == curSelectedNote) curSelectedNote = null;
+								list.remove(n);
+								break;
+							}
+						}
+						if (sec == curSec || sec == curSec + 1) updateGrid();
+					}
+
+				case 'chart_sec_notes':
+					var sec:Int = Multiplayer.int(msg, 'sec', 0);
+					var rawJson:String = Multiplayer.str(msg, 'notes', '');
+					if (rawJson.length > 0)
+					{
+						ensureSection(sec);
+						_song.notes[sec].sectionNotes = cast Json.parse(rawJson);
+						if (sec == curSec || sec == curSec + 1) updateGrid();
+					}
+
+				case 'chart_sec_meta':
+					var sec:Int = Multiplayer.int(msg, 'sec', 0);
+					ensureSection(sec);
+					var s = _song.notes[sec];
+					s.mustHitSection = Multiplayer.bool(msg, 'mustHit', s.mustHitSection);
+					s.gfSection = Multiplayer.bool(msg, 'gf', s.gfSection);
+					s.altAnim = Multiplayer.bool(msg, 'alt', s.altAnim);
+					s.changeBPM = Multiplayer.bool(msg, 'changeBPM', s.changeBPM);
+					s.bpm = Multiplayer.num(msg, 'bpm', s.bpm);
+					s.sectionBeats = Multiplayer.num(msg, 'beats', 4);
+					Conductor.mapBPMChanges(_song);
+					if (sec == curSec)
+					{
+						reloadGridLayer();
+						updateSectionUI();
+					}
+					else if (sec == curSec + 1)
+						updateGrid();
+
+				case 'chart_song_meta':
+					_song.bpm = Multiplayer.num(msg, 'bpm', _song.bpm);
+					_song.speed = Multiplayer.num(msg, 'speed', _song.speed);
+					_song.needsVoices = Multiplayer.bool(msg, 'needsVoices', _song.needsVoices);
+					_song.splashSkin = Multiplayer.str(msg, 'splashSkin', _song.splashSkin);
+					_song.arrowSkin = Multiplayer.str(msg, 'arrowSkin', _song.arrowSkin);
+					_song.gameOverChar = Multiplayer.str(msg, 'gameOverChar', _song.gameOverChar);
+					_song.gameOverSound = Multiplayer.str(msg, 'gameOverSound', _song.gameOverSound);
+					_song.gameOverLoop = Multiplayer.str(msg, 'gameOverLoop', _song.gameOverLoop);
+					_song.gameOverEnd = Multiplayer.str(msg, 'gameOverEnd', _song.gameOverEnd);
+					Conductor.mapBPMChanges(_song);
+					Conductor.bpm = _song.bpm;
+					if (stepperSusLength != null) stepperSusLength.stepSize = Math.ceil(Conductor.stepCrochet / 2);
+					updateGrid();
+
+				case 'chart_events':
+					var rawJson:String = Multiplayer.str(msg, 'events', '');
+					if (rawJson.length > 0)
+					{
+						_song.events = cast Json.parse(rawJson);
+						updateGrid();
+					}
+
+				case 'chart_full':
+					var rawJson:String = Multiplayer.str(msg, 'chart', '');
+					if (rawJson.length > 0)
+					{
+						_song = cast Json.parse(rawJson);
+						PlayState.SONG = _song;
+						Conductor.mapBPMChanges(_song);
+						Conductor.bpm = _song.bpm;
+						curSelectedNote = null;
+						selectedNotes = [];
+						reloadGridLayer();
+						updateSectionUI();
+						updateGrid();
+						showCollabToast('Chart synced from ${Multiplayer.remoteName}');
+					}
+
+				case 'chart_lobby':
+					stopIdleMusic();
+					autosaveSong();
+					Multiplayer.activeMode = 'lobby';
+					MusicBeatState.switchState(new states.MultiplayerLobbyState());
+			}
+		}
+		catch (e:Dynamic)
+		{
+			trace('Chart collab message error ($t): $e');
+		}
+		applyingRemoteEdit = false;
 	}
 }
 

@@ -1,3 +1,4 @@
+
 package;
 
 import flixel.FlxG;
@@ -26,9 +27,11 @@ class Intro extends MusicBeatState
 
 	function playNextVideo():Void
 	{
+		if (transitioning) return;
+
 		if (currentIndex >= videoQueue.length)
 		{
-			MusicBeatState.switchState(new CachingState());
+			finishIntro();
 			return;
 		}
 
@@ -44,7 +47,6 @@ class Intro extends MusicBeatState
 		}
 
 		loadingTime = 0;
-		transitioning = false;
 
 		video = new MP4Handler();
 		video.onFinish = function()
@@ -57,36 +59,56 @@ class Intro extends MusicBeatState
 	function advanceQueue():Void
 	{
 		if (transitioning) return;
-		transitioning = true;
+
 		currentIndex++;
 
-		// Small delay lets libVLC finish disposing before opening the next video
 		new FlxTimer().start(0.15, function(_)
 		{
-			playNextVideo();
+			if (!transitioning)
+				playNextVideo();
 		});
+	}
+
+	function finishIntro():Void
+	{
+		if (transitioning) return;
+
+		transitioning = true;
+
+		if (video != null)
+		{
+			video.dispose();
+			video = null;
+		}
+
+		MusicBeatState.switchState(new CachingState());
 	}
 
 	override function update(elapsed:Float)
 	{
 		super.update(elapsed);
 
-		if (transitioning || video == null) return;
+		if (transitioning) return;
 
-		if (video.ready)
+		if (FlxG.keys.justPressed.ENTER)
 		{
-			if (FlxG.keys.justPressed.ENTER)
-			{
-				video.skipVideo();
-			}
+			finishIntro();
+			return;
 		}
-		else
+
+		if (video == null) return;
+
+		if (!video.ready)
 		{
 			loadingTime += elapsed;
-			if (loadingTime >= 5 || FlxG.keys.justPressed.ENTER)
+
+			if (loadingTime >= 5)
 			{
-				trace('Video timed out or skipped before ready: ' + videoQueue[currentIndex]);
+				trace('Video timed out: ' + videoQueue[currentIndex]);
+
 				video.dispose();
+				video = null;
+
 				advanceQueue();
 			}
 		}

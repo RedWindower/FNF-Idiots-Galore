@@ -25,18 +25,18 @@ class MainMenuState extends MusicBeatState
     // Everything that isn't the background or a menu button; gets swept away on confirm
     var hudBits:Array<FlxSprite> = [];
     // Confirm animation state
-    var flyingItem:FlxSprite;
+    var itemGoFlyAway:FlxSprite;
     var flyBaseX:Float = 0;
     var flyBaseY:Float = 0;
     var shakeTime:Float = 0;
-    var shaking:Bool = false;
+    var harlemShake:Bool = false;
     var flyingAway:Bool = false;
-    inline static var BG_TAKEOFF_SPEED:Float = -1900;
+    inline static var bgScrollSpeed:Float = -1900;
     // Bottom dropdown menu
     var dropGroup:FlxSpriteGroup;
     var dropBar:FlxSprite;
     var dropItems:Array<FlxSprite> = [];
-    var dropOptions:Array<String> = ['awards', 'options', 'gamejolt'];
+    var dropOptions:Array<String> = ['multiplayer', 'awards', 'options', 'gamejolt'];
     var dropOpen:Bool = false;
     var dropSelected:Int = 0;
     var dropClosedY:Float = 0;
@@ -185,11 +185,12 @@ class MainMenuState extends MusicBeatState
             {
                 var label:String = switch (dropOptions[i])
                 {
+                    case 'multiplayer': 'MULTI';
                     case 'awards': 'AWARDS';
                     case 'gamejolt': 'GAMEJOLT';
                     default: '';
                 };
-                var fontSize:Int = 20;
+                var fontSize:Int = 18;
                 var txt:FlxText = new FlxText(0, 0, 0, label, fontSize);
                 txt.setFormat(Paths.font("vcr.ttf"), fontSize, FlxColor.WHITE, CENTER, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
                 entry = txt;
@@ -213,7 +214,7 @@ class MainMenuState extends MusicBeatState
         add(psychVer);
         hudBits.push(psychVer);
         #if desktop
-        var shortcuts:FlxText = new FlxText(24, FlxG.height - 59, 0, 'O / OST    G / GALLERY', 13);
+        var shortcuts:FlxText = new FlxText(24, FlxG.height - 59, 0, 'O / OST    G / GALLERY    M / MULTIPLAYER', 13);
         shortcuts.scrollFactor.set();
         shortcuts.setFormat(Paths.font('vcr.ttf'), 13, FlxColor.WHITE, LEFT, FlxTextBorderStyle.OUTLINE, FlxColor.BLACK);
         add(shortcuts);
@@ -246,7 +247,7 @@ class MainMenuState extends MusicBeatState
         camFollow.setPosition(
             FlxG.width / 2 + (FlxG.mouse.screenX - FlxG.width / 2) * 0.04,
             FlxG.height / 2 + (FlxG.mouse.screenY - FlxG.height / 2) * 0.04);
-        updateFlyingItem(elapsed);
+        updateitemGoFlyAway(elapsed);
         if (!selectedSomethin)
         {
             // Hover to select
@@ -343,6 +344,12 @@ class MainMenuState extends MusicBeatState
                 selectedSomethin = true;
                 MusicBeatState.switchState(new MasterEditorMenu());
             }
+            if (!selectedSomethin && FlxG.keys.justPressed.M)
+            {
+                selectedSomethin = true;
+                FlxG.sound.play(Paths.sound('confirmMenu'));
+                MusicBeatState.switchState(new MultiplayerLobbyState());
+            }
             if (FlxG.keys.justPressed.G)
             {
                 selectedSomethin = true;
@@ -365,8 +372,8 @@ class MainMenuState extends MusicBeatState
             FlxFlicker.flicker(magenta, 1.1, 0.15, false);
 
         // Background takes off sideways and keeps accelerating until we leave
-        FlxTween.tween(bg.velocity, {x: BG_TAKEOFF_SPEED}, 1.4, {ease: FlxEase.quadIn});
-        FlxTween.tween(magenta.velocity, {x: BG_TAKEOFF_SPEED}, 1.4, {ease: FlxEase.quadIn});
+        FlxTween.tween(bg.velocity, {x: bgScrollSpeed}, 1.4, {ease: FlxEase.quadIn});
+        FlxTween.tween(magenta.velocity, {x: bgScrollSpeed}, 1.4, {ease: FlxEase.quadIn});
 
         // Everything else gets swept off screen
         for (bit in hudBits)
@@ -389,13 +396,13 @@ class MainMenuState extends MusicBeatState
             });
         }
 
-        // The chosen button flies to the middle, hovers there shaking, then flies away
+        // The chosen button flies to the middle, hovers there harlemShake, then flies away
         var item:FlxSprite = menuItems.members[curSelected];
         FlxTween.cancelTweensOf(item);
         item.animation.play('selected', true);
         item.centerOffsets();
         item.alpha = 1;
-        flyingItem = item;
+        itemGoFlyAway = item;
         flyBaseX = (FlxG.width - item.width) * 0.5;
         flyBaseY = (FlxG.height - item.height) * 0.5;
         shakeTime = 0;
@@ -403,13 +410,13 @@ class MainMenuState extends MusicBeatState
             ease: FlxEase.quartOut,
             onComplete: function(twn:FlxTween)
             {
-                shaking = true;
+                harlemShake = true;
             }
         });
 
         new FlxTimer().start(1.15, function(tmr:FlxTimer)
         {
-            shaking = false;
+            harlemShake = false;
             flyingAway = true;
             item.setPosition(flyBaseX, flyBaseY);
             // backIn pulls the button back a touch before it rockets off the right side
@@ -418,25 +425,25 @@ class MainMenuState extends MusicBeatState
                 onComplete: function(twn:FlxTween)
                 {
                     flyingAway = false;
-                    flyingItem = null;
+                    itemGoFlyAway = null;
                     goToSelected();
                 }
             });
         });
     }
-    function updateFlyingItem(elapsed:Float)
+    function updateitemGoFlyAway(elapsed:Float)
     {
-        if (flyingItem == null) return;
-        if (shaking)
+        if (itemGoFlyAway == null) return;
+        if (harlemShake)
         {
             shakeTime += elapsed;
             // Shake builds up the longer it hovers
             var amount:Float = 1.5 + shakeTime * 5;
-            flyingItem.x = flyBaseX + FlxG.random.float(-amount, amount);
-            flyingItem.y = flyBaseY + FlxG.random.float(-amount, amount);
+            itemGoFlyAway.x = flyBaseX + FlxG.random.float(-amount, amount);
+            itemGoFlyAway.y = flyBaseY + FlxG.random.float(-amount, amount);
         }
         else if (flyingAway)
-            flyingItem.y = flyBaseY + FlxG.random.float(-2.5, 2.5);
+            itemGoFlyAway.y = flyBaseY + FlxG.random.float(-2.5, 2.5);
     }
     function goToSelected()
     {
@@ -480,6 +487,8 @@ class MainMenuState extends MusicBeatState
         selectedSomethin = true;
         switch (dropOptions[dropSelected])
         {
+            case 'multiplayer':
+                MusicBeatState.switchState(new MultiplayerLobbyState());
             case 'awards':
                 #if ACHIEVEMENTS_ALLOWED
                 MusicBeatState.switchState(new AchievementsMenuState());
@@ -617,6 +626,9 @@ class MainMenuState extends MusicBeatState
             case 'credits':
                 detailTitle.text = 'CREDITS';
                 detailText.text = 'Meet the people behind the mod.';
+            case 'multiplayer':
+                detailTitle.text = 'MULTIPLAYER';
+                detailText.text = 'Host or join a 1v1 match or live collaborative charting session.';
             case 'awards':
                 detailTitle.text = 'AWARDS';
                 detailText.text = 'Check out your achievements.';

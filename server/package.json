@@ -1,0 +1,13 @@
+{
+  "name": "idiots-galore-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency TCP relay server with room codes for FNF: Idiots Galore multiplayer",
+  "main": "relay.js",
+  "scripts": {
+    "start": "node relay.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

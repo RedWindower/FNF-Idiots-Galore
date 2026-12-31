@@ -286,13 +286,13 @@ class MultiplayerLobbyState extends MusicBeatState
 		relayHostField = EditorUI.textfield(Multiplayer.relayHost, function(t:String)
 		{
 			if (!updatingUI) Multiplayer.relayHost = StringTools.trim(t);
-		}, 'xxx.proxy.rlwy.net', 250);
+		}, Multiplayer.DEFAULT_RELAY_HOST, 250);
 		relayPortField = EditorUI.textfield(Std.string(Multiplayer.relayPort), function(t:String)
 		{
 			if (updatingUI) return;
 			var p:Int = Std.parseInt(StringTools.trim(t));
 			if (p > 0 && p <= 65535) Multiplayer.relayPort = p;
-		}, '25566', 74);
+		}, Std.string(Multiplayer.DEFAULT_RELAY_PORT), 74);
 		roomField = EditorUI.textfield(Multiplayer.roomCode, function(t:String)
 		{
 			if (!updatingUI) Multiplayer.roomCode = StringTools.trim(t).toUpperCase();
@@ -305,7 +305,7 @@ class MultiplayerLobbyState extends MusicBeatState
 		createRoomBtn = EditorUI.button('CREATE ROOM', function()
 		{
 			var p:Int = Std.parseInt(StringTools.trim(relayPortField.text));
-			if (p <= 0 || p > 65535) p = Multiplayer.DEFAULT_PORT;
+			if (p <= 0 || p > 65535) p = Multiplayer.DEFAULT_RELAY_PORT;
 			Multiplayer.localName = StringTools.trim(nameField.text).length > 0 ? StringTools.trim(nameField.text) : 'Host';
 			Multiplayer.createRoom(relayHostField.text, p, roomField.text);
 			refreshUI();
@@ -313,7 +313,7 @@ class MultiplayerLobbyState extends MusicBeatState
 		joinRoomBtn = EditorUI.button('JOIN ROOM', function()
 		{
 			var p:Int = Std.parseInt(StringTools.trim(relayPortField.text));
-			if (p <= 0 || p > 65535) p = Multiplayer.DEFAULT_PORT;
+			if (p <= 0 || p > 65535) p = Multiplayer.DEFAULT_RELAY_PORT;
 			Multiplayer.localName = StringTools.trim(nameField.text).length > 0 ? StringTools.trim(nameField.text) : 'Guest';
 			Multiplayer.joinRoom(relayHostField.text, p, roomField.text);
 			refreshUI();
@@ -368,7 +368,7 @@ class MultiplayerLobbyState extends MusicBeatState
 		pingLabel.percentWidth = 100;
 		connPanel.addComponent(pingLabel);
 
-		EditorUI.hint(connPanel, 'Online: paste your Railway TCP Proxy host:port (server/relay.js), then CREATE ROOM / JOIN ROOM.\nLAN / Local: use Direct LAN HOST & JOIN (default port ${Multiplayer.DEFAULT_PORT}).');
+		EditorUI.hint(connPanel, 'Online: pre-configured for ${Multiplayer.DEFAULT_RELAY_HOST}:${Multiplayer.DEFAULT_RELAY_PORT}. Click CREATE ROOM or enter a code and JOIN ROOM.\nLAN / Local: use Direct LAN HOST & JOIN (default port ${Multiplayer.DEFAULT_PORT}).');
 		leftCol.addComponent(connPanel);
 
 		// --- Match / Session Panel

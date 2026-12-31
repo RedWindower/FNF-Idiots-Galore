@@ -40,6 +40,8 @@ typedef MPPlayerStats =
 class Multiplayer
 {
 	public static inline var DEFAULT_PORT:Int = 25566;
+	public static inline var DEFAULT_RELAY_HOST:String = 'crossover.proxy.rlwy.net';
+	public static inline var DEFAULT_RELAY_PORT:Int = 56555;
 	public static inline var PROTOCOL_VERSION:Int = 1;
 	public static inline var MAX_CHAT:Int = 80;
 
@@ -61,8 +63,8 @@ class Multiplayer
 	public static var remoteName:String = 'Partner';
 	public static var lastIp:String = '127.0.0.1';
 	public static var lastPort:Int = DEFAULT_PORT;
-	public static var relayHost:String = '';
-	public static var relayPort:Int = DEFAULT_PORT;
+	public static var relayHost:String = DEFAULT_RELAY_HOST;
+	public static var relayPort:Int = DEFAULT_RELAY_PORT;
 	public static var roomCode:String = '';
 
 	/** Host chooses whether host plays BF (true) or Opponent (false). Guest plays the opposite. */
@@ -147,7 +149,7 @@ class Multiplayer
 				var p:Int = Std.parseInt(Std.string(FlxG.save.data.mp_port));
 				if (p > 0 && p <= 65535) lastPort = p;
 			}
-			if (FlxG.save.data.mp_relay_host != null)
+			if (FlxG.save.data.mp_relay_host != null && Std.string(FlxG.save.data.mp_relay_host).length > 0)
 				relayHost = Std.string(FlxG.save.data.mp_relay_host);
 			if (FlxG.save.data.mp_relay_port != null)
 			{
